@@ -2,6 +2,10 @@ import ExcelJS from 'exceljs';
 import { round2 } from '@gstflow/gst-engine';
 import { loadCaChecklistAssumptions } from './caChecklistReader.js';
 import {
+  computeWorkbookContentDigest,
+  signDigestEd25519
+} from './signingService.js';
+import {
   DISCLAIMER_TEXT,
   PREP_TABLE_BANNER,
   INR_CURRENCY_FORMAT,
@@ -951,6 +955,27 @@ function populateSummarySheet(ws, batchResult, refs, options) {
     row.getCell(1).border = THIN_BORDER;
     row.getCell(2).border = THIN_BORDER;
   });
+
+  if (options.signing !== false) {
+    const contentDigest = computeWorkbookContentDigest(ws.workbook);
+    const sig = signDigestEd25519(
+      `${meta.checksum || contentDigest}|${contentDigest}`,
+      options.signingOptions
+    );
+    const sigRows = [
+      ['Content Digest (SHA-256)', contentDigest],
+      ['Signature Key ID', sig.keyId || '—'],
+      ['Signature (Ed25519)', sig.signature || '—']
+    ];
+    sigRows.forEach(([label, val], idx) => {
+      const row = ws.getRow(47 + idx);
+      row.values = [label, val];
+      row.getCell(1).font = FONTS.TOTAL;
+      row.getCell(2).font = FONTS.BODY;
+      row.getCell(1).border = THIN_BORDER;
+      row.getCell(2).border = THIN_BORDER;
+    });
+  }
 
   ws.getColumn(1).width = 44;
   ws.getColumn(2).width = 66;

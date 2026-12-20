@@ -36,6 +36,7 @@ import {
 } from '../services/export/accountingExportService.js';
 import { getFeatureFlags } from '../config/featureFlags.js';
 import { generateCaPackArchive } from '../services/share/caPackService.js';
+import { verifyUploadedExportBuffer } from '../services/export/signingService.js';
 
 import { validateBody } from '../middleware/validate.js';
 import {
@@ -730,6 +731,37 @@ export function createGstRouter({ featureFlags = {}, readinessCheck = null } = {
             code: 'ACCOUNTING_EXPORT_FAILED',
             message: err?.message || 'Failed to generate accounting export.'
           }
+        });
+      }
+    }
+  );
+
+  router.post(
+    '/verify-file',
+    upload.single('file'),
+    async (req, res) => {
+      if (!req.file?.buffer || req.file.buffer.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: {
+            code: 'NO_FILE_PROVIDED',
+            message: 'Upload a GSTFlow .xlsx export or .zip CA Pack file to verify.'
+          }
+        });
+      }
+
+      try {
+        const result = await verifyUploadedExportBuffer(req.file.buffer);
+        return res.json({
+          ok: true,
+          ...result
+        });
+      } catch {
+        return res.json({
+          ok: true,
+          status: 'unknown',
+          fileType: 'unsupported',
+          reason: 'UNABLE_TO_VERIFY'
         });
       }
     }

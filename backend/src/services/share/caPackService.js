@@ -4,6 +4,11 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { exportBatchToBuffer, loadCaChecklistAssumptions } from '../export/index.js';
 import { computeDeterministicBatchChecksum } from '../rules/rulesVersioningService.js';
+import {
+  canonicalJsonString,
+  sha256Hex,
+  signDigestEd25519
+} from '../export/signingService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHECKLIST_PATH = path.resolve(__dirname, '../../../../docs/ca-review-checklist.md');
@@ -135,7 +140,8 @@ export async function generateCaPackArchive({
   transactions,
   rulesVersionRecord,
   exportedBy,
-  maskBuyerPii = false
+  maskBuyerPii = false,
+  signingOptions = {}
 }) {
   const effectiveTxs = maskBuyerPii
     ? transactions.map(maskTransactionBuyerPii)
@@ -178,7 +184,8 @@ export async function generateCaPackArchive({
     reportMeta: {
       reportDisplayName: upload?.file_name || 'Persisted GST Batch'
     },
-    exportMetadata
+    exportMetadata,
+    signingOptions
   });
 
   const assumptionsList = loadCaChecklistAssumptions();
@@ -188,6 +195,43 @@ export async function generateCaPackArchive({
   } catch {
     checklistMd = assumptionsList.map((a, idx) => `## ${idx + 1}. ${a.topic}\n${a.question}`).join('\n\n');
   }
+
+  const rulesPayload = rulesVersionRecord || {
+    version_id: run.rules_version,
+    note: 'Pinned rule snapshot used to process this run.'
+  };
+  const rulesText = JSON.stringify(rulesPayload, null, 2);
+
+  const prelimManifestText = [
+    'GSTFlow CA Review Pack',
+    '======================',
+    'Notice: Prepared data, not a GST return. Verify with your CA before filing.',
+    '',
+    `Business:        ${business.legal_name} (${gstin})`,
+    `Period:          ${run.period} (Upload v${run.upload_version || 1})`,
+    `Run ID:          ${run.id}`,
+    `Approval Status: ${run.approval_status}`,
+    `Engine Version:  ${run.engine_version}`,
+    `Rules Version:   ${run.rules_version}`,
+    `Checksum:        ${checksum}`,
+    `Buyer PII Masked:${maskBuyerPii ? ' Yes (B2C personal names redacted)' : ' No (Direct member export)'}`,
+    `Generated At:    ${exportedAt}`,
+    '',
+    'Files included:',
+    `1. ${xlsxName} — Multi-sheet GST preparation Excel workbook`,
+    '2. summary.json — Machine-readable summary, totals, and reconciliation breakdown',
+    '3. assumptions-checklist.md — Full CA verification checklist',
+    '4. rules-version.json — Pinned GST rate/threshold rule snapshot for this run'
+  ].join('\n');
+
+  const fileHashes = {
+    [xlsxName]: sha256Hex(xlsxBuffer),
+    'assumptions-checklist.md': sha256Hex(Buffer.from(checklistMd, 'utf8')),
+    'rules-version.json': sha256Hex(Buffer.from(rulesText, 'utf8')),
+    'README-CA-PACK.txt': sha256Hex(Buffer.from(prelimManifestText, 'utf8'))
+  };
+  const contentDigest = sha256Hex(canonicalJsonString({ checksum, fileHashes }));
+  const packSignature = signDigestEd25519(`${checksum}|${contentDigest}`, signingOptions);
 
   const summaryPayload = {
     notice: 'Prepared data, not a GST return. Verify with your CA before filing.',
@@ -210,50 +254,30 @@ export async function generateCaPackArchive({
     exportMetadata: {
       exportedAt,
       exportedBy,
-      checksum
+      checksum,
+      contentDigest,
+      keyId: packSignature.keyId,
+      signature: packSignature.signature,
+      fileHashes
     },
     counts: run.counts_json,
     summaries: run.summaries_json
   };
 
-  const rulesPayload = rulesVersionRecord || {
-    version_id: run.rules_version,
-    note: 'Pinned rule snapshot used to process this run.'
-  };
-
-  const manifestText = [
-    'GSTFlow CA Review Pack',
-    '======================',
-    'Notice: Prepared data, not a GST return. Verify with your CA before filing.',
-    '',
-    `Business:        ${business.legal_name} (${gstin})`,
-    `Period:          ${run.period} (Upload v${run.upload_version || 1})`,
-    `Run ID:          ${run.id}`,
-    `Approval Status: ${run.approval_status}`,
-    `Engine Version:  ${run.engine_version}`,
-    `Rules Version:   ${run.rules_version}`,
-    `Checksum:        ${checksum}`,
-    `Buyer PII Masked:${maskBuyerPii ? ' Yes (B2C personal names redacted)' : ' No (Direct member export)'}`,
-    `Generated At:    ${exportedAt}`,
-    '',
-    'Files included:',
-    `1. ${xlsxName} — Multi-sheet GST preparation Excel workbook`,
-    '2. summary.json — Machine-readable summary, totals, and reconciliation breakdown',
-    '3. assumptions-checklist.md — Full CA verification checklist',
-    '4. rules-version.json — Pinned GST rate/threshold rule snapshot for this run'
-  ].join('\n');
-
   const zipBuffer = buildZipBuffer([
     { name: xlsxName, content: xlsxBuffer },
     { name: 'summary.json', content: JSON.stringify(summaryPayload, null, 2) },
     { name: 'assumptions-checklist.md', content: checklistMd },
-    { name: 'rules-version.json', content: JSON.stringify(rulesPayload, null, 2) },
-    { name: 'README-CA-PACK.txt', content: manifestText }
+    { name: 'rules-version.json', content: rulesText },
+    { name: 'README-CA-PACK.txt', content: prelimManifestText }
   ]);
 
   return {
     zipBuffer,
     checksum,
+    contentDigest,
+    keyId: packSignature.keyId,
+    signature: packSignature.signature,
     exportedAt,
     fileNames: [xlsxName, 'summary.json', 'assumptions-checklist.md', 'rules-version.json', 'README-CA-PACK.txt']
   };

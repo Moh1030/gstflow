@@ -48,7 +48,10 @@ const envSchema = z
       .default('')
       .transform((v) => String(v || '').trim()),
     ADMIN_USER_IDS: z.string().optional().default(''),
-    ALLOW_STATELESS_PRODUCTION: z.enum(['true', 'false']).optional().default('false')
+    ALLOW_STATELESS_PRODUCTION: z.enum(['true', 'false']).optional().default('false'),
+    EXPORT_SIGNING_KEY_ID: z.string().optional().default('').transform((v) => String(v || '').trim()),
+    EXPORT_SIGNING_PRIVATE_KEY: z.string().optional().default('').transform((v) => String(v || '').trim()),
+    EXPORT_SIGNING_PUBLIC_KEYS: z.string().optional().default('').transform((v) => String(v || '').trim())
   })
   .superRefine((val, ctx) => {
     const anySupabase = Boolean(
@@ -139,6 +142,24 @@ export function validateEnv(rawEnv = process.env) {
   const d = parsed.data;
   const defaultLogLevel = d.NODE_ENV === 'test' ? 'silent' : 'info';
 
+  let exportSigningPublicKeys = {};
+  if (d.EXPORT_SIGNING_PUBLIC_KEYS) {
+    try {
+      const parsedKeys = JSON.parse(d.EXPORT_SIGNING_PUBLIC_KEYS);
+      if (parsedKeys && typeof parsedKeys === 'object' && !Array.isArray(parsedKeys)) {
+        exportSigningPublicKeys = parsedKeys;
+      } else {
+        throw new Error('must be a JSON object mapping keyId to PEM');
+      }
+    } catch (e) {
+      const err = new Error(
+        `Invalid GSTFlow environment configuration: EXPORT_SIGNING_PUBLIC_KEYS: ${e.message}`
+      );
+      err.code = 'INVALID_ENV_CONFIG';
+      throw err;
+    }
+  }
+
   return {
     port: d.PORT,
     nodeEnv: d.NODE_ENV,
@@ -150,6 +171,9 @@ export function validateEnv(rawEnv = process.env) {
     supabaseAnonKey: d.SUPABASE_ANON_KEY,
     supabaseServiceRoleKey: d.SUPABASE_SERVICE_ROLE_KEY,
     allowStatelessProduction: d.ALLOW_STATELESS_PRODUCTION === 'true',
+    exportSigningKeyId: d.EXPORT_SIGNING_KEY_ID,
+    exportSigningPrivateKey: d.EXPORT_SIGNING_PRIVATE_KEY,
+    exportSigningPublicKeys,
     adminUserIds: d.ADMIN_USER_IDS.split(',')
       .map((s) => s.trim())
       .filter(Boolean)
