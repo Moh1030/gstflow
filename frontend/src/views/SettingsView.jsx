@@ -359,7 +359,7 @@ export function SettingsView({ subView, onNavigate }) {
           )}
 
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 8 }}>
               Role permissions
             </h2>
             <div className="std-table-wrap">
@@ -397,7 +397,7 @@ export function SettingsView({ subView, onNavigate }) {
           </div>
 
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 8 }}>
               CA access and share links
             </h2>
             <p className="prose" style={{ color: 'var(--slate)', margin: '0 0 10px' }}>
@@ -413,7 +413,7 @@ export function SettingsView({ subView, onNavigate }) {
           </div>
 
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 10 }}>
               Data retention and permanent deletion
             </h2>
 
@@ -639,7 +639,7 @@ export function SettingsView({ subView, onNavigate }) {
       {rulesData && (
         <div className="ledger-panel">
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 10 }}>
               Versioned GST rule configurations
             </h2>
             <div className="std-table-wrap">
@@ -678,7 +678,7 @@ export function SettingsView({ subView, onNavigate }) {
           </div>
 
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 10 }}>
               CA review checklist ({rulesData.caChecklist.length} items)
             </h2>
             <div className="std-table-wrap">
@@ -708,7 +708,7 @@ export function SettingsView({ subView, onNavigate }) {
           </div>
 
           <div className="ledger-section">
-            <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 600 }}>
+            <h2 className="section-heading" style={{ marginBottom: 8 }}>
               Bilingual GST glossary (review before translating tax terms)
             </h2>
             <p className="prose" style={{ color: 'var(--slate)', marginBottom: 10 }}>

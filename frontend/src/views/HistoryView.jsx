@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatInr, formatIndianAmount } from '../utils/formatters.js';
 
 export function HistoryView({
@@ -152,7 +153,12 @@ export function HistoryView({
                               {upload.created_at ? upload.created_at.slice(0, 10) : '—'}
                             </td>
                             <td>{upload.uploaded_by_email || upload.uploaded_by}</td>
-                            <td>{upload.status}</td>
+                            <td>
+                              <StatusBadge
+                                status={upload.status === 'failed' ? 'ERROR' : 'VALID'}
+                                label={upload.status}
+                              />
+                            </td>
                             <td className="num">
                               {counts.reportable ?? 0} / {counts.excluded ?? 0}
                             </td>
@@ -188,7 +194,7 @@ export function HistoryView({
 
             {comparableRuns.length >= 2 && (
               <div className="ledger-section">
-                <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+                <h2 className="section-heading" style={{ marginBottom: 10 }}>
                   Compare two versions
                 </h2>
 

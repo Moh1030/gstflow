@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { StatusBadge } from './StatusBadge.jsx';
 
 export function ShareLinksPanel({ businessId, authToken, defaultRunId = '' }) {
   const [runId, setRunId] = useState(defaultRunId);
@@ -206,7 +207,12 @@ export function ShareLinksPanel({ businessId, authToken, defaultRunId = '' }) {
                     <td className="tabular">{link.run_id}</td>
                     <td className="tabular">{new Date(link.expires_at).toLocaleString()}</td>
                     <td className="num">{link.access_count || 0}</td>
-                    <td>{status}</td>
+                    <td>
+                      <StatusBadge
+                        status={isRevoked ? 'INFO' : isExpired ? 'WARNING' : 'VALID'}
+                        label={status}
+                      />
+                    </td>
                     <td>
                       {!isRevoked ? (
                         <button

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, ShieldAlert, XCircle } from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatInr, formatIndianAmount, isTxReportable } from '../utils/formatters.js';
 
 const SHARE_TABS = [
@@ -40,7 +40,7 @@ function renderFriendlyError(err) {
   };
 }
 
-export function ShareView({ token }) {
+export function ShareView({ token, theme = 'light', onToggleTheme }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
@@ -192,29 +192,41 @@ export function ShareView({ token }) {
     <div style={{ minHeight: '100vh', background: 'var(--paper)' }}>
       <header className="topbar">
         <div className="topbar-left">
-          <span style={{ fontWeight: 600, fontSize: 15 }}>GSTFlow</span>
-          <span style={{ color: 'var(--slate)', fontSize: 13 }}>Read-only CA snapshot</span>
+          <span style={{ fontFamily: 'var(--font-serif)', fontWeight: 500, fontSize: 18, color: 'var(--ink)' }}>
+            GSTFlow
+          </span>
+          <span style={{ color: 'var(--muted)', fontSize: 13 }}>Read-only CA snapshot</span>
         </div>
-        {snapshot &&
-          (submittedPasscode ? (
+        <div className="topbar-actions">
+          {onToggleTheme && (
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={handleDownloadPackWithPasscode}
+              className="topbar-utility-btn"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             >
-              <Download size={15} aria-hidden="true" />
-              <span>Download CA Pack</span>
+              {theme === 'dark' ? 'Light' : 'Dark'}
             </button>
-          ) : (
-            <a
-              href={`/api/share/${encodeURIComponent(token)}/ca-pack`}
-              className="btn btn-primary"
-              style={{ textDecoration: 'none' }}
-            >
-              <Download size={15} aria-hidden="true" />
-              <span>Download CA Pack</span>
-            </a>
-          ))}
+          )}
+          {snapshot &&
+            (submittedPasscode ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleDownloadPackWithPasscode}
+              >
+                Download CA Pack
+              </button>
+            ) : (
+              <a
+                href={`/api/share/${encodeURIComponent(token)}/ca-pack`}
+                className="btn btn-primary"
+                style={{ textDecoration: 'none' }}
+              >
+                Download CA Pack
+              </a>
+            ))}
+        </div>
       </header>
 
       <div className="notice-bar" role="note">
@@ -257,12 +269,10 @@ export function ShareView({ token }) {
           const info = renderFriendlyError(error);
           return (
             <div className="ledger-panel">
-              <div className="ledger-section" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                <ShieldAlert size={20} color="var(--error)" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-                <div>
-                  <h1 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 600 }}>{info.title}</h1>
-                  <p className="prose" style={{ margin: 0, color: 'var(--slate)' }}>{info.detail}</p>
-                </div>
+              <div className="ledger-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <StatusBadge status="ERROR" label="Unavailable" />
+                <h1 className="section-heading" style={{ margin: 0 }}>{info.title}</h1>
+                <p className="prose" style={{ margin: 0, color: 'var(--muted)' }}>{info.detail}</p>
               </div>
             </div>
           );
@@ -282,8 +292,7 @@ export function ShareView({ token }) {
                 className="btn btn-primary"
                 style={{ textDecoration: 'none' }}
               >
-                <Download size={15} aria-hidden="true" />
-                <span>Download CA Pack</span>
+                Download CA Pack
               </a>
             </div>
 
@@ -353,19 +362,14 @@ export function ShareView({ token }) {
                   </button>
                 </div>
 
-                <span className={`recon-status-pill ${summaries.reconciliation?.isReconciled ? 'ok' : 'error'}`}>
-                  {summaries.reconciliation?.isReconciled ? (
-                    <>
-                      <CheckCircle2 size={15} aria-hidden="true" />
-                      <span>Reconciled</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle size={15} aria-hidden="true" />
-                      <span>Does not reconcile</span>
-                    </>
-                  )}
-                </span>
+                <StatusBadge
+                  status={summaries.reconciliation?.isReconciled ? 'VALID' : 'ERROR'}
+                  label={
+                    summaries.reconciliation?.isReconciled
+                      ? 'Reconciled'
+                      : 'Does not reconcile'
+                  }
+                />
               </div>
 
               {/* Tabs */}
@@ -529,10 +533,10 @@ export function ShareView({ token }) {
                           {buckets.issues.map((tx, idx) => (
                             <tr key={`${tx.invoiceNumber || idx}-${idx}`}>
                               <td style={{ whiteSpace: 'nowrap' }}>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: tx.validation?.status === 'ERROR' ? 'var(--error)' : 'var(--flag)', fontWeight: 600 }}>
-                                  <AlertTriangle size={14} aria-hidden="true" />
-                                  <span>{tx.validation?.status}</span>
-                                </span>
+                                <StatusBadge
+                                  status={tx.validation?.status === 'ERROR' ? 'ERROR' : 'WARNING'}
+                                  label={tx.validation?.status || 'WARNING'}
+                                />
                               </td>
                               <td className="tabular">{tx.invoiceNumber || '—'}</td>
                               <td className="prose">

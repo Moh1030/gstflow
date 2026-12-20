@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { StatusBadge } from './StatusBadge.jsx';
 import { formatIndianAmount } from '../utils/formatters.js';
 
 const FIELD_DEFS = [
@@ -167,7 +167,7 @@ export function GuidedMappingPanel({
   return (
     <div className="ledger-section">
       <div className="inline-notice warning" style={{ marginBottom: 14 }}>
-        <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+        <StatusBadge status="WARNING" label="Mapping required" />
         <div className="prose">
           <strong>Guided column mapping required</strong>
           <div style={{ marginTop: 2 }}>
@@ -293,8 +293,8 @@ export function GuidedMappingPanel({
 
       {previewResult?.ok && (
         <div style={{ marginTop: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-            <CheckCircle2 size={16} color="var(--ok)" aria-hidden="true" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+            <StatusBadge status="VALID" label="Preview ready" />
             <span style={{ fontWeight: 600, fontSize: 13 }}>
               Mapped preview (first {previewResult.previewTransactions.length} rows)
             </span>

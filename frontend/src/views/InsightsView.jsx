@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatInr, formatIndianAmount } from '../utils/formatters.js';
 
 function formatDeltaAmount(val) {
@@ -252,13 +252,15 @@ export function InsightsView({ processedData, onNavigate }) {
 
         {/* Anomaly checks output */}
         <div className="ledger-section">
-          <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+          <h2 className="section-heading" style={{ marginBottom: 10 }}>
             Anomaly checks ({anomalies.length} warning{anomalies.length === 1 ? '' : 's'})
           </h2>
           {anomalies.length === 0 ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>No deterministic anomaly thresholds exceeded for this scope.</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+              <StatusBadge status="VALID" label="Clean" />
+              <span style={{ color: 'var(--muted)' }}>
+                No deterministic anomaly thresholds exceeded for this scope.
+              </span>
             </div>
           ) : (
             <div className="std-table-wrap">
@@ -275,18 +277,7 @@ export function InsightsView({ processedData, onNavigate }) {
                   {anomalies.map((item, idx) => (
                     <tr key={`${item.code}-${item.key}-${idx}`}>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            color: 'var(--flag)',
-                            fontWeight: 600
-                          }}
-                        >
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          <span>Warning</span>
-                        </span>
+                        <StatusBadge status="WARNING" label="Warning" />
                       </td>
                       <td className="tabular" style={{ fontSize: 12 }}>
                         {item.code}
@@ -303,7 +294,7 @@ export function InsightsView({ processedData, onNavigate }) {
 
         {/* Month-over-Month comparison */}
         <div className="ledger-section">
-          <h2 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 600 }}>
+          <h2 className="section-heading" style={{ marginBottom: 10 }}>
             Month-over-month comparison
           </h2>
 
