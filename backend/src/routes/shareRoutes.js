@@ -89,6 +89,8 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
+        req.securityGuards?.assertRecentReauth(req.user);
 
         const rawToken = generateShareToken();
         const tokenHash = hashShareToken(rawToken);
@@ -306,8 +308,11 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
   return router;
 }
 
-export function createPublicShareRouter({ store, shareLimiter = null }) {
+export function createPublicShareRouter({ store, shareLimiter = null, shareLockout = null }) {
   const router = express.Router();
+  if (shareLockout) {
+    router.use('/share', shareLockout);
+  }
   if (shareLimiter) {
     router.use('/share', shareLimiter);
   }

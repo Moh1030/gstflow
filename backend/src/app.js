@@ -2,8 +2,14 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { getEnvConfig } from './config/env.js';
-import { createRateLimiters } from './middleware/rateLimit.js';
-import { createAuthMiddleware } from './middleware/auth.js';
+import {
+  createRateLimiters,
+  createFailureLockoutMiddleware
+} from './middleware/rateLimit.js';
+import {
+  createAuthMiddleware,
+  createSecurityGuards
+} from './middleware/auth.js';
 import {
   createLogger,
   requestObservabilityMiddleware
@@ -29,6 +35,7 @@ export function createApp(options = {}) {
   const corsOrigin = options.corsOrigin || env.corsOrigin;
   const logger = options.logger || createLogger({ level: env.logLevel });
 
+  app.set('trust proxy', options.trustProxy ?? env.trustProxy ?? false);
   app.locals.logger = logger;
   app.use(
     helmet({
@@ -53,7 +60,19 @@ export function createApp(options = {}) {
   );
   app.use(express.json({ limit: '15mb' }));
 
-  const { apiLimiter, writeLimiter, shareLimiter } = createRateLimiters(options.rateLimit);
+  const { apiLimiter, userLimiter, writeLimiter, shareLimiter } = createRateLimiters(
+    options.rateLimit
+  );
+  const authLockout = createFailureLockoutMiddleware({
+    maxFailures: options.lockoutMaxFailures ?? env.authLockoutMaxFailures ?? 10,
+    windowMs:
+      options.lockoutWindowMs ?? Number(env.authLockoutWindowSeconds || 900) * 1000
+  });
+  const shareLockout = createFailureLockoutMiddleware({
+    maxFailures: options.lockoutMaxFailures ?? env.authLockoutMaxFailures ?? 10,
+    windowMs:
+      options.lockoutWindowMs ?? Number(env.authLockoutWindowSeconds || 900) * 1000
+  });
   app.use('/api', apiLimiter);
 
   // Phase 1 stateless preparation routes
@@ -72,13 +91,23 @@ export function createApp(options = {}) {
   app.locals.mailer = mailer;
   app.locals.whatsappAdapter = whatsappAdapter;
   // Stage 7 token-authenticated read-only CA snapshot links (no Bearer JWT required)
-  app.use('/api', createPublicShareRouter({ store, shareLimiter }));
-  const authMiddleware = createAuthMiddleware({ verifyToken: options.verifyToken });
+  app.use('/api', createPublicShareRouter({ store, shareLimiter, shareLockout }));
+  const authMiddleware = createAuthMiddleware({
+    verifyToken: options.verifyToken,
+    store
+  });
+  const securityGuards = createSecurityGuards({
+    enforceMfaAndReauth: options.enforceMfaAndReauth ?? env.enforceMfaAndReauth,
+    reauthMaxAgeSeconds: options.reauthMaxAgeSeconds ?? env.reauthMaxAgeSeconds ?? 300
+  });
   app.use(
     '/api',
     createFoundationRouter({
       store,
       authMiddleware,
+      authLockout,
+      userLimiter,
+      securityGuards,
       writeLimiter,
       mailer,
       whatsappAdapter,

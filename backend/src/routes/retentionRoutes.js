@@ -158,6 +158,8 @@ export function createRetentionRouter({ store, writeLimiter }) {
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
+        req.securityGuards?.assertRecentReauth(req.user);
 
         if (req.body.confirmationText !== DELETE_CONFIRMATION_PHRASE) {
           return res.status(400).json({

@@ -77,6 +77,8 @@ export function createApprovalRouter({ store, writeLimiter }) {
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
+        req.securityGuards?.assertRecentReauth(req.user);
 
         const updated = await store.markRunReviewed(
           ctx,
@@ -313,6 +315,7 @@ export function createApprovalRouter({ store, writeLimiter }) {
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
 
         const [bizBundle, runBundle] = await Promise.all([
           store.getBusinessBundle(ctx, req.params.businessId),

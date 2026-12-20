@@ -51,7 +51,12 @@ const envSchema = z
     ALLOW_STATELESS_PRODUCTION: z.enum(['true', 'false']).optional().default('false'),
     EXPORT_SIGNING_KEY_ID: z.string().optional().default('').transform((v) => String(v || '').trim()),
     EXPORT_SIGNING_PRIVATE_KEY: z.string().optional().default('').transform((v) => String(v || '').trim()),
-    EXPORT_SIGNING_PUBLIC_KEYS: z.string().optional().default('').transform((v) => String(v || '').trim())
+    EXPORT_SIGNING_PUBLIC_KEYS: z.string().optional().default('').transform((v) => String(v || '').trim()),
+    TRUST_PROXY: z.string().optional().default('false').transform((v) => String(v || 'false').trim()),
+    ENFORCE_MFA_AND_REAUTH: z.enum(['true', 'false']).optional(),
+    REAUTH_MAX_AGE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    AUTH_LOCKOUT_MAX_FAILURES: z.coerce.number().int().min(3).max(50).default(10),
+    AUTH_LOCKOUT_WINDOW_SECONDS: z.coerce.number().int().min(30).max(3600).default(900)
   })
   .superRefine((val, ctx) => {
     const anySupabase = Boolean(
@@ -127,6 +132,11 @@ export function validateEnv(rawEnv = process.env) {
   if (input.CORS_ORIGIN === '') delete input.CORS_ORIGIN;
   if (input.PUBLIC_APP_URL === '') delete input.PUBLIC_APP_URL;
   if (input.ALLOW_STATELESS_PRODUCTION === '') delete input.ALLOW_STATELESS_PRODUCTION;
+  if (input.TRUST_PROXY === '') delete input.TRUST_PROXY;
+  if (input.ENFORCE_MFA_AND_REAUTH === '') delete input.ENFORCE_MFA_AND_REAUTH;
+  if (input.REAUTH_MAX_AGE_SECONDS === '') delete input.REAUTH_MAX_AGE_SECONDS;
+  if (input.AUTH_LOCKOUT_MAX_FAILURES === '') delete input.AUTH_LOCKOUT_MAX_FAILURES;
+  if (input.AUTH_LOCKOUT_WINDOW_SECONDS === '') delete input.AUTH_LOCKOUT_WINDOW_SECONDS;
 
   const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
@@ -160,6 +170,15 @@ export function validateEnv(rawEnv = process.env) {
     }
   }
 
+  const trustProxy =
+    d.TRUST_PROXY === 'true'
+      ? true
+      : d.TRUST_PROXY === 'false'
+        ? false
+        : /^\d+$/.test(d.TRUST_PROXY)
+          ? Number(d.TRUST_PROXY)
+          : d.TRUST_PROXY;
+
   return {
     port: d.PORT,
     nodeEnv: d.NODE_ENV,
@@ -171,6 +190,11 @@ export function validateEnv(rawEnv = process.env) {
     supabaseAnonKey: d.SUPABASE_ANON_KEY,
     supabaseServiceRoleKey: d.SUPABASE_SERVICE_ROLE_KEY,
     allowStatelessProduction: d.ALLOW_STATELESS_PRODUCTION === 'true',
+    trustProxy,
+    enforceMfaAndReauth: d.NODE_ENV === 'production' || d.ENFORCE_MFA_AND_REAUTH === 'true',
+    reauthMaxAgeSeconds: d.REAUTH_MAX_AGE_SECONDS,
+    authLockoutMaxFailures: d.AUTH_LOCKOUT_MAX_FAILURES,
+    authLockoutWindowSeconds: d.AUTH_LOCKOUT_WINDOW_SECONDS,
     exportSigningKeyId: d.EXPORT_SIGNING_KEY_ID,
     exportSigningPrivateKey: d.EXPORT_SIGNING_PRIVATE_KEY,
     exportSigningPublicKeys,

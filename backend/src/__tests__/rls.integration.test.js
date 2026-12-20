@@ -26,7 +26,9 @@ const EXPECTED_TABLES = [
   'reminder_calendar',
   'notification_prefs',
   'saved_filters',
-  'period_locks'
+  'period_locks',
+  'user_sessions',
+  'user_session_revocations'
 ];
 
 describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
@@ -82,6 +84,11 @@ describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
     expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.resolve_share_link_snapshot/i);
     expect(sqlAll).toMatch(/SECURITY DEFINER/i);
     expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.record_share_link_access/i);
+  });
+
+  it('defines user_sessions & user_session_revocations RLS in migration 015', () => {
+    expect(sqlAll).toMatch(/CREATE TABLE IF NOT EXISTS public\.user_sessions/i);
+    expect(sqlAll).toMatch(/CREATE TABLE IF NOT EXISTS public\.user_session_revocations/i);
   });
 });
 

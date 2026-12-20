@@ -206,6 +206,8 @@ export const shareLinkParamsSchema = z
   })
   .strict();
 
+export const signOutEverywhereSchema = z.object({}).strict().optional().default({});
+
 export const updateRetentionSchema = z
   .object({
     retentionDays: z

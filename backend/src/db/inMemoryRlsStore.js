@@ -46,6 +46,8 @@ export function createInMemoryRlsStore() {
   const reminderCalendar = new Map(); // Empty by default (admin-editable; never hardcoded!)
   const notificationPrefs = new Map(); // key: `${businessId}:${userId}`
   const savedFilters = new Map();
+  const userSessions = new Map(); // key: `${userId}:${sessionKeyHash}`
+  const userSessionRevocations = new Map(); // key: userId -> epoch ms
   const auditLog = [];
   const storageObjects = new Map(); // key: `${bucket}/${path}`
 
@@ -1702,6 +1704,78 @@ export function createInMemoryRlsStore() {
         return false;
       }
       return savedFilters.delete(filterId);
+    },
+
+    async touchAndCheckSession({
+      userId,
+      sessionKeyHash,
+      aal = 'aal1',
+      tokenIssuedAtMs = null,
+      ipHash = null,
+      userAgentHash = null
+    }) {
+      const revokedBeforeMs = userSessionRevocations.get(userId) || 0;
+      const key = `${userId}:${sessionKeyHash}`;
+      const existing = userSessions.get(key);
+      if (existing?.revoked_at) {
+        return { allowed: false, reason: 'SESSION_REVOKED' };
+      }
+      if (revokedBeforeMs > 0) {
+        if (tokenIssuedAtMs && tokenIssuedAtMs <= revokedBeforeMs) {
+          return { allowed: false, reason: 'SESSION_REVOKED' };
+        }
+        if (!existing && !tokenIssuedAtMs) {
+          return { allowed: false, reason: 'SESSION_REVOKED' };
+        }
+      }
+
+      const now = new Date().toISOString();
+      const row = existing
+        ? {
+            ...existing,
+            aal: aal || existing.aal,
+            ip_hash: ipHash || existing.ip_hash,
+            user_agent_hash: userAgentHash || existing.user_agent_hash,
+            last_seen_at: now
+          }
+        : {
+            id: crypto.randomUUID(),
+            user_id: userId,
+            session_key_hash: sessionKeyHash,
+            aal: aal || 'aal1',
+            ip_hash: ipHash || null,
+            user_agent_hash: userAgentHash || null,
+            created_at: now,
+            last_seen_at: now,
+            revoked_at: null
+          };
+      userSessions.set(key, row);
+      return { allowed: true, session: { ...row } };
+    },
+
+    async listUserSessions(ctx, currentSessionKeyHash = null) {
+      return Array.from(userSessions.values())
+        .filter((s) => s.user_id === ctx.user.id && !s.revoked_at)
+        .sort((a, b) => new Date(b.last_seen_at).getTime() - new Date(a.last_seen_at).getTime())
+        .map(({ session_key_hash: keyHash, ...rest }) => ({
+          ...rest,
+          is_current: Boolean(currentSessionKeyHash && keyHash === currentSessionKeyHash)
+        }));
+    },
+
+    async signOutEverywhere(ctx) {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      userSessionRevocations.set(ctx.user.id, nowMs);
+
+      let revokedCount = 0;
+      for (const [key, sess] of userSessions.entries()) {
+        if (sess.user_id === ctx.user.id && !sess.revoked_at) {
+          userSessions.set(key, { ...sess, revoked_at: nowIso });
+          revokedCount += 1;
+        }
+      }
+      return { revokedCount, revokedAt: nowIso };
     }
   };
 }

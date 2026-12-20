@@ -17,7 +17,8 @@ import {
   inviteMemberSchema,
   updateMemberSchema,
   signedUploadUrlSchema,
-  signedDownloadUrlSchema
+  signedDownloadUrlSchema,
+  signOutEverywhereSchema
 } from '../validation/schemas.js';
 import { recordAuditEvent } from '../services/audit/auditService.js';
 import {
@@ -41,13 +42,47 @@ function handleRouteError(res, err) {
 export function createFoundationRouter({
   store,
   authMiddleware,
+  authLockout = null,
+  userLimiter = null,
+  securityGuards = null,
   writeLimiter,
   mailer,
   whatsappAdapter,
   featureFlags
 }) {
   const router = express.Router();
+  if (authLockout) router.use(authLockout);
   router.use(authMiddleware);
+  if (userLimiter) router.use(userLimiter);
+  router.use((req, _res, next) => {
+    req.securityGuards = securityGuards;
+    next();
+  });
+
+  router.get('/auth/sessions', async (req, res) => {
+    const ctx = { user: req.user, accessToken: req.accessToken };
+    try {
+      const sessions = await store.listUserSessions(ctx, req.sessionKeyHash || null);
+      return res.json({ ok: true, sessions });
+    } catch (err) {
+      return handleRouteError(res, err);
+    }
+  });
+
+  router.post(
+    '/auth/sign-out-everywhere',
+    writeLimiter,
+    validateBody(signOutEverywhereSchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const result = await store.signOutEverywhere(ctx);
+        return res.json({ ok: true, ...result });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
 
   router.get('/me', async (req, res) => {
     try {
@@ -200,6 +235,8 @@ export function createFoundationRouter({
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
+        req.securityGuards?.assertRecentReauth(req.user);
         const updated = await store.updateMember(
           ctx,
           req.params.businessId,
@@ -321,6 +358,7 @@ export function createFoundationRouter({
             }
           });
         }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
         const entries = await store.listAuditLog(ctx, req.params.businessId);
         return res.json({ ok: true, entries });
       } catch (err) {

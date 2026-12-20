@@ -25,6 +25,64 @@ export function SettingsView({ subView, onNavigate }) {
   const [retentionError, setRetentionError] = useState(null);
   const [retentionBusy, setRetentionBusy] = useState(false);
 
+  // Task A7 Active sessions & sign out everywhere
+  const [sessions, setSessions] = useState([]);
+  const [sessionsMessage, setSessionsMessage] = useState(null);
+  const [sessionsError, setSessionsError] = useState(null);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+
+  const loadSessions = async () => {
+    if (!authToken.trim()) return;
+    setSessionsError(null);
+    try {
+      const res = await fetch('/api/auth/sessions', {
+        headers: { Authorization: `Bearer ${authToken.trim()}` }
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setSessionsError(data.error?.message || 'Could not load active sessions.');
+      } else {
+        setSessions(data.sessions || []);
+      }
+    } catch {
+      setSessionsError('Could not load active sessions.');
+    }
+  };
+
+  const handleSignOutEverywhere = async () => {
+    if (!authToken.trim()) return;
+    setSessionsBusy(true);
+    setSessionsError(null);
+    setSessionsMessage(null);
+    try {
+      const res = await fetch('/api/auth/sign-out-everywhere', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken.trim()}`
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setSessionsError(data.error?.message || 'Could not sign out everywhere.');
+      } else {
+        setSessions([]);
+        setSessionsMessage(`Signed out everywhere (${data.revokedCount || 0} session(s) revoked).`);
+      }
+    } catch {
+      setSessionsError('Could not complete sign out everywhere.');
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subView === 'business' && authToken.trim()) {
+      loadSessions();
+    }
+  }, [subView, authToken]);
+
   useEffect(() => {
     if (subView === 'business' && supabaseConfigured === null) {
       fetch('/api/health')
@@ -481,6 +539,80 @@ export function SettingsView({ subView, onNavigate }) {
                 Delete my data
               </button>
             </div>
+          </div>
+
+          <div className="ledger-section">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 600 }}>
+                  Active sessions &amp; MFA security
+                </h2>
+                <p className="prose" style={{ color: 'var(--slate)', margin: 0 }}>
+                  Owners and CA accounts require TOTP MFA (AAL2) and recent re-authentication before approving runs, issuing share links, changing roles, or deleting business data.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={sessionsBusy || !authToken.trim()}
+                  onClick={loadSessions}
+                >
+                  Refresh sessions
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ color: 'var(--error)', borderColor: 'var(--error)' }}
+                  disabled={sessionsBusy || !authToken.trim()}
+                  onClick={handleSignOutEverywhere}
+                >
+                  Sign out everywhere
+                </button>
+              </div>
+            </div>
+
+            {sessionsError && (
+              <div className="inline-notice error" role="alert" style={{ marginBottom: 8 }}>
+                {sessionsError}
+              </div>
+            )}
+            {sessionsMessage && (
+              <div className="inline-notice" style={{ marginBottom: 8 }}>
+                {sessionsMessage}
+              </div>
+            )}
+
+            {sessions.length > 0 ? (
+              <div className="std-table-wrap">
+                <table className="std-table">
+                  <thead>
+                    <tr>
+                      <th>Session ID</th>
+                      <th>MFA level</th>
+                      <th>Last active</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sessions.map((s) => (
+                      <tr key={s.id}>
+                        <td className="tabular">{String(s.id).slice(0, 12)}…</td>
+                        <td className="tabular">{s.aal || 'aal1'}</td>
+                        <td className="tabular">{s.last_seen_at}</td>
+                        <td>{s.is_current ? 'Current session' : 'Active'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="prose" style={{ color: 'var(--slate)' }}>
+                {authToken.trim()
+                  ? 'No active tracked sessions loaded yet.'
+                  : 'Paste a session token above to inspect active sessions or sign out everywhere.'}
+              </div>
+            )}
           </div>
         </div>
       </>

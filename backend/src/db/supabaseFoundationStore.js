@@ -1401,6 +1401,109 @@ export function createSupabaseFoundationStore(options = {}) {
         .eq('id', filterId);
       if (error) throw mapDbError(error, 'Could not delete saved filter.');
       return true;
+    },
+
+    async touchAndCheckSession({
+      userId,
+      sessionKeyHash,
+      aal = 'aal1',
+      tokenIssuedAtMs = null,
+      ipHash = null,
+      userAgentHash = null,
+      accessToken = null
+    }) {
+      if (!accessToken) return { allowed: true };
+      const client = db({ accessToken });
+      const { data: revRow } = await client
+        .from('user_session_revocations')
+        .select('revoked_before')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      const { data: existing } = await client
+        .from('user_sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('session_key_hash', sessionKeyHash)
+        .maybeSingle();
+
+      if (existing?.revoked_at) {
+        return { allowed: false, reason: 'SESSION_REVOKED' };
+      }
+      if (revRow?.revoked_before) {
+        const revokedMs = new Date(revRow.revoked_before).getTime();
+        if (tokenIssuedAtMs && tokenIssuedAtMs <= revokedMs) {
+          return { allowed: false, reason: 'SESSION_REVOKED' };
+        }
+        if (!existing && !tokenIssuedAtMs) {
+          return { allowed: false, reason: 'SESSION_REVOKED' };
+        }
+      }
+
+      const now = new Date().toISOString();
+      const { data: upserted } = await client
+        .from('user_sessions')
+        .upsert(
+          {
+            user_id: userId,
+            session_key_hash: sessionKeyHash,
+            aal: aal || 'aal1',
+            ip_hash: ipHash,
+            user_agent_hash: userAgentHash,
+            last_seen_at: now
+          },
+          { onConflict: 'user_id,session_key_hash' }
+        )
+        .select()
+        .maybeSingle();
+
+      return { allowed: true, session: upserted || null };
+    },
+
+    async listUserSessions(ctx, currentSessionKeyHash = null) {
+      const client = db(ctx);
+      const { data, error } = await client
+        .from('user_sessions')
+        .select('id, user_id, session_key_hash, aal, created_at, last_seen_at, revoked_at')
+        .eq('user_id', ctx.user.id)
+        .is('revoked_at', null)
+        .order('last_seen_at', { ascending: false });
+      if (error) throw mapDbError(error, 'Could not load active sessions.');
+      return (data || []).map(({ session_key_hash: keyHash, ...rest }) => ({
+        ...rest,
+        is_current: Boolean(currentSessionKeyHash && keyHash === currentSessionKeyHash)
+      }));
+    },
+
+    async signOutEverywhere(ctx) {
+      const client = db(ctx);
+      const nowIso = new Date().toISOString();
+
+      await client.from('user_session_revocations').upsert(
+        {
+          user_id: ctx.user.id,
+          revoked_before: nowIso
+        },
+        { onConflict: 'user_id' }
+      );
+
+      const { data: revokedRows } = await client
+        .from('user_sessions')
+        .update({ revoked_at: nowIso })
+        .eq('user_id', ctx.user.id)
+        .is('revoked_at', null)
+        .select('id');
+
+      const admin = createAdminSupabaseClient();
+      if (admin && ctx.accessToken) {
+        try {
+          await admin.auth.admin.signOut(ctx.accessToken, 'global');
+        } catch {
+          // Best-effort Supabase global signout alongside local session revocation table
+        }
+      }
+
+      return { revokedCount: (revokedRows || []).length, revokedAt: nowIso };
     }
   };
 }
