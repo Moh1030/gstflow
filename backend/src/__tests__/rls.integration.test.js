@@ -59,6 +59,13 @@ describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
     expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.persist_upload_and_run_atomic/i);
     expect(sqlAll).toMatch(/SECURITY INVOKER/i);
   });
+
+  it('defines tamper-evident audit_log hash chain trigger and verification RPC in migration 012', () => {
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS prev_hash/i);
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS row_hash/i);
+    expect(sqlAll).toMatch(/CREATE TRIGGER trg_audit_log_hash_chain/i);
+    expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.verify_audit_log_chain/i);
+  });
 });
 
 const hasLiveSupabase = Boolean(

@@ -329,6 +329,34 @@ export function createFoundationRouter({
     }
   );
 
+  router.get(
+    '/businesses/:businessId/audit-log/verify',
+    validateParams(uuidParamSchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership) {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have access to this business.'
+            }
+          });
+        }
+        const verification = await store.verifyAuditLogChain(ctx, req.params.businessId);
+        return res.json({
+          ok: true,
+          businessId: req.params.businessId,
+          ...verification
+        });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
   router.use(createHistoryRouter({ store, writeLimiter }));
   router.use(createEditRouter({ store, writeLimiter }));
   router.use(createApprovalRouter({ store, writeLimiter }));

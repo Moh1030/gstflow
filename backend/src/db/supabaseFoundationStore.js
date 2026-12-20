@@ -241,6 +241,35 @@ export function createSupabaseFoundationStore(options = {}) {
       return data || [];
     },
 
+    async verifyAuditLogChain(ctx, businessId) {
+      const membership = await this.getMembership(ctx, businessId);
+      if (!membership) {
+        throw createStoreError(403, 'FORBIDDEN', 'You do not have access to this business.');
+      }
+      const client = db(ctx);
+      const { data, error } = await client.rpc('verify_audit_log_chain', {
+        p_business_id: businessId
+      });
+      if (error) throw mapDbError(error, 'Could not verify audit log chain.');
+      return data;
+    },
+
+    async listBusinessesForAuditVerification() {
+      const admin = createAdminSupabaseClient();
+      const { data, error } = await admin.from('businesses').select('id');
+      if (error) throw mapDbError(error, 'Could not list businesses for audit verification.');
+      return (data || []).map((b) => b.id);
+    },
+
+    async verifyAuditLogChainAsSystem(businessId) {
+      const admin = createAdminSupabaseClient();
+      const { data, error } = await admin.rpc('verify_audit_log_chain', {
+        p_business_id: businessId
+      });
+      if (error) throw mapDbError(error, 'Could not verify audit log chain.');
+      return data;
+    },
+
     async createSignedUploadUrl(ctx, businessId, { fileName, period }) {
       const client = db(ctx);
       const uploadId = crypto.randomUUID();

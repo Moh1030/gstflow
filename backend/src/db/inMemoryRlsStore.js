@@ -5,6 +5,11 @@ import {
   buildValidatedTemplateConfig,
   isPlatformAdmin
 } from '../services/templates/mappingTemplateService.js';
+import {
+  AUDIT_GENESIS_HASH,
+  computeAuditRowHash,
+  verifyAuditChainRows
+} from '../services/audit/auditChainService.js';
 
 function createStoreError(status, code, message) {
   const err = new Error(message);
@@ -86,9 +91,42 @@ export function createInMemoryRlsStore() {
     return firstSlash > 0 ? storagePath.slice(0, firstSlash) : '';
   }
 
+  function appendChainedAuditRow(entry) {
+    let prevHash = AUDIT_GENESIS_HASH;
+    for (let i = auditLog.length - 1; i >= 0; i -= 1) {
+      if ((auditLog[i].business_id ?? null) === (entry.business_id ?? null)) {
+        prevHash = auditLog[i].row_hash;
+        break;
+      }
+    }
+    const baseRow = {
+      id: auditLog.length + 1,
+      business_id: entry.business_id ?? null,
+      actor_user_id: entry.actor_user_id ?? null,
+      actor_role: entry.actor_role ?? null,
+      action: entry.action,
+      entity_type: entry.entity_type,
+      entity_id: String(entry.entity_id),
+      metadata_json: entry.metadata_json || {},
+      created_at: entry.created_at || new Date().toISOString(),
+      prev_hash: prevHash
+    };
+    baseRow.row_hash = computeAuditRowHash(prevHash, baseRow);
+    auditLog.push(baseRow);
+    return baseRow;
+  }
+
   return {
     // Expose helper for tests to verify storage object isolation
     _storageObjects: storageObjects,
+
+    // Test-only helper to simulate unauthorized raw DB tampering on an audit row
+    _tamperAuditRowForTest(auditRowId, patch) {
+      const target = auditLog.find((r) => r.id === auditRowId);
+      if (!target) return false;
+      Object.assign(target, patch);
+      return true;
+    },
 
     async listUserMemberships(ctx) {
       const list = [];
@@ -264,8 +302,7 @@ export function createInMemoryRlsStore() {
 
     async appendAuditLog(ctx, entry) {
       requireMember(ctx, entry.businessId);
-      const row = {
-        id: auditLog.length + 1,
+      const row = appendChainedAuditRow({
         business_id: entry.businessId,
         actor_user_id: entry.actorUserId,
         actor_role: entry.actorRole,
@@ -274,8 +311,7 @@ export function createInMemoryRlsStore() {
         entity_id: entry.entityId,
         metadata_json: entry.metadata || {},
         created_at: new Date().toISOString()
-      };
-      auditLog.push(row);
+      });
       return Object.freeze({ ...row });
     },
 
@@ -285,6 +321,26 @@ export function createInMemoryRlsStore() {
         .filter((e) => e.business_id === businessId)
         .slice()
         .reverse();
+    },
+
+    async verifyAuditLogChain(ctx, businessId) {
+      requireMember(ctx, businessId);
+      const rows = auditLog.filter((e) => e.business_id === businessId);
+      return verifyAuditChainRows(rows);
+    },
+
+    async listBusinessesForAuditVerification() {
+      const ids = new Set();
+      for (const b of businesses.keys()) ids.add(b);
+      for (const a of auditLog) {
+        if (a.business_id) ids.add(a.business_id);
+      }
+      return Array.from(ids);
+    },
+
+    async verifyAuditLogChainAsSystem(businessId) {
+      const rows = auditLog.filter((e) => e.business_id === businessId);
+      return verifyAuditChainRows(rows);
     },
 
     async updateAuditLog() {
@@ -1096,8 +1152,7 @@ export function createInMemoryRlsStore() {
         .sort((a, b) => a.row_index - b.row_index);
       const rulesVersionRecord = rulesVersions.get(run.rules_version) || null;
 
-      auditLog.push({
-        id: auditLog.length + 1,
+      appendChainedAuditRow({
         business_id: found.business_id,
         actor_user_id: null,
         actor_role: 'share_link',
@@ -1238,8 +1293,7 @@ export function createInMemoryRlsStore() {
         filesDeleted
       };
 
-      const tombstone = {
-        id: auditLog.length + 1,
+      const tombstone = appendChainedAuditRow({
         business_id: businessId,
         actor_user_id: null,
         actor_role: 'system_scheduler',
@@ -1252,8 +1306,7 @@ export function createInMemoryRlsStore() {
           ...counts
         },
         created_at: new Date().toISOString()
-      };
-      auditLog.push(tombstone);
+      });
       return { ...counts, auditRecord: Object.freeze({ ...tombstone }) };
     },
 
@@ -1347,8 +1400,7 @@ export function createInMemoryRlsStore() {
         deletedAt
       };
 
-      const tombstone = {
-        id: auditLog.length + 1,
+      const tombstone = appendChainedAuditRow({
         business_id: businessId,
         actor_user_id: null,
         actor_role: 'self_delete',
@@ -1357,8 +1409,7 @@ export function createInMemoryRlsStore() {
         entity_id: businessId,
         metadata_json: counts,
         created_at: deletedAt
-      };
-      auditLog.push(tombstone);
+      });
       return { ...counts, auditRecord: Object.freeze({ ...tombstone }) };
     },
 
