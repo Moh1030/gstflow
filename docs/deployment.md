@@ -74,3 +74,25 @@ select cron.schedule(
   $$
 );
 ```
+
+## 4. Deploying to Vercel
+
+GSTFlow includes a root [vercel.json](../vercel.json) and serverless Express entrypoint [api/index.js](../api/index.js) that serve both the built Vite SPA (`frontend/dist`) and all `/api/*` endpoints from one Vercel project.
+
+### Vercel Project Settings
+- **Framework Preset:** Other (configured in `vercel.json`)
+- **Install Command:** `npm install`
+- **Build Command:** `npm run build`
+- **Output Directory:** `frontend/dist`
+
+### Required Production Environment Variables
+Configure these in **Vercel Project Settings -> Environment Variables** before deploying (`NODE_ENV=production` is set automatically by Vercel):
+
+- `CORS_ORIGIN`: your exact deployment URL (for example `https://gstflow.vercel.app`)
+- `PUBLIC_APP_URL`: your exact deployment URL (for example `https://gstflow.vercel.app`)
+- `TRUST_PROXY`: `1` (recommended behind Vercel's edge proxy for accurate rate-limit IPs)
+- **Persistence choice:**
+  - Full multi-tenant mode: set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, plus `EXPORT_SIGNING_KEY_ID` / `EXPORT_SIGNING_PRIVATE_KEY`, and `PII_ENCRYPTION_KEY` / `PII_SEARCH_HMAC_KEY`.
+  - Stateless preparation demo mode (Upload / Review / Export only, no login or DB): set `ALLOW_STATELESS_PRODUCTION=true`.
+
+> **Serverless upload limit note:** Vercel Serverless Functions enforce a 4.5 MB HTTP request/response payload cap. For larger CSV files (up to `MAX_UPLOAD_SIZE_MB=10`), deploy the backend container (`backend/Dockerfile`) on a standard Node host instead.
