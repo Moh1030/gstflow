@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
 import { StatusBadge } from './StatusBadge.jsx';
 import {
   formatIndianAmount,
@@ -176,8 +175,7 @@ export function RowDetailDrawer({
             onClick={onClose}
             aria-label="Close transaction drawer"
           >
-            <X size={15} aria-hidden="true" />
-            <span>Close</span>
+            Close
           </button>
         </div>
 

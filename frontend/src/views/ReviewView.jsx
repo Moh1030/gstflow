@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { RowDetailDrawer } from '../components/RowDetailDrawer.jsx';
@@ -390,19 +389,10 @@ export function ReviewView({
             </button>
           </div>
 
-          <span className={`recon-status-pill ${isReconciled ? 'ok' : 'error'}`}>
-            {isReconciled ? (
-              <>
-                <CheckCircle2 size={15} aria-hidden="true" />
-                <span>Reconciled</span>
-              </>
-            ) : (
-              <>
-                <XCircle size={15} aria-hidden="true" />
-                <span>Does not reconcile</span>
-              </>
-            )}
-          </span>
+          <StatusBadge
+            status={isReconciled ? 'VALID' : 'ERROR'}
+            label={isReconciled ? 'Reconciled' : 'Does not reconcile'}
+          />
         </div>
 
         {/* Filter Bar */}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatInr, formatIndianAmount, isTxReportable } from '../utils/formatters.js';
 
 export function ExportView({
@@ -121,8 +121,8 @@ export function ExportView({
           className="inline-notice warning"
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
         >
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <StatusBadge status="WARNING" label="Approval required" />
             <div className="prose">
               {approvalStatus === 'reopened'
                 ? `Approval was re-opened after a row edit. Review ${warningsCount} warning(s) and mark this run as reviewed before downloading Excel.`
@@ -142,7 +142,7 @@ export function ExportView({
         </div>
       ) : (
         <div className="inline-notice warning">
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <StatusBadge status="INFO" label="Preparation file" />
           <div className="prose">
             Category sheets are preparation tables, not the official GSTN offline template.
             Verify all figures with your CA before filing.
@@ -174,16 +174,14 @@ export function ExportView({
             <div>
               <div className="summary-label">Reconciliation</div>
               <div style={{ marginTop: 4 }}>
-                <span
-                  className={`recon-status-pill ${summaries.reconciliation.isReconciled ? 'ok' : 'error'}`}
-                >
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  <span>
-                    {summaries.reconciliation.isReconciled
+                <StatusBadge
+                  status={summaries.reconciliation.isReconciled ? 'VALID' : 'ERROR'}
+                  label={
+                    summaries.reconciliation.isReconciled
                       ? 'Reconciled'
-                      : 'Does not reconcile'}
-                  </span>
-                </span>
+                      : 'Does not reconcile'
+                  }
+                />
               </div>
             </div>
           </div>

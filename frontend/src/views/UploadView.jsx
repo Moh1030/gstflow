@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { formatInr, formatParserError } from '../utils/formatters.js';
 import { GuidedMappingPanel } from '../components/GuidedMappingPanel.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
 const STEPS = [
   { num: 1, id: 'upload', label: 'Upload' },
@@ -113,10 +113,9 @@ export function UploadView({
 
       {uploadError && !uploadError.needsGuidedMapping && (
         <div className="inline-notice error" role="alert">
-          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <StatusBadge status="ERROR" label="Column check failed" />
           <div>
-            <strong>Column check failed</strong>
-            <div className="prose" style={{ marginTop: 2 }}>
+            <div className="prose">
               {formatParserError(uploadError)}
             </div>
             {Array.isArray(uploadError.unrecognisedColumns) &&
@@ -208,8 +207,7 @@ export function UploadView({
                 disabled={busy}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={15} aria-hidden="true" />
-                <span>Choose CSV file</span>
+                Choose CSV file
               </button>
               <button
                 type="button"
@@ -244,8 +242,8 @@ export function UploadView({
                 marginBottom: 12
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CheckCircle2 size={17} color="var(--ok)" aria-hidden="true" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <StatusBadge status="VALID" label="Columns matched" />
                 <span style={{ fontWeight: 600, color: 'var(--ink)' }}>
                   {columnCheck.meta.reportDisplayName} (v
                   {columnCheck.meta.mappingTemplateVersion || 1})
