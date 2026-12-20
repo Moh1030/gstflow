@@ -10,6 +10,11 @@ export const runParamsSchema = z.object({
   runId: z.string().uuid('Invalid run ID format.')
 });
 
+export const exportParamsSchema = z.object({
+  businessId: z.string().uuid('Invalid business ID format.'),
+  exportId: z.string().uuid('Invalid export ID format.')
+});
+
 export const transactionEditParamsSchema = z.object({
   businessId: z.string().uuid('Invalid business ID format.'),
   runId: z.string().uuid('Invalid run ID format.'),

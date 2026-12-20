@@ -173,6 +173,10 @@ describe('Stage 4: Approval gating, export metadata & rules versioning', () => {
     expect(res.status).toBe(200);
     initialChecksum = res.headers.get('X-Export-Checksum');
     expect(initialChecksum).toMatch(/^[a-f0-9]{64}$/);
+    const exportId = res.headers.get('X-Export-Id');
+    const storagePath = res.headers.get('X-Export-Storage-Path');
+    expect(exportId).toBeTruthy();
+    expect(storagePath).toMatch(new RegExp(`^${businessId}/2026-11/exports/${runId}-.+\\.xlsx$`));
     expect(res.headers.get('X-Rules-Version')).toBe(pinnedRulesVersion);
     expect(res.headers.get('X-Run-Id')).toBe(runId);
 
@@ -196,13 +200,30 @@ describe('Stage 4: Approval gating, export metadata & rules versioning', () => {
     expect(metaMap.get('Engine Version')).toBeTruthy();
     expect(metaMap.get('Exported Timestamp')).toBeTruthy();
 
-    // CA download succeeds once reviewed
+    // Re-download via signed URL for stored gstflow-exports object
+    const signedRes = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${exportId}/download`,
+      { headers: { Authorization: 'Bearer token-owner' } }
+    );
+    expect(signedRes.status).toBe(200);
+    const signedJson = await signedRes.json();
+    expect(signedJson.bucket).toBe('gstflow-exports');
+    expect(signedJson.storagePath).toBe(storagePath);
+    expect(signedJson.signedUrl).toContain(storagePath);
+
+    // CA download succeeds once reviewed (and signed re-download works for CA too)
     const caExport = await fetch(
       `${baseUrl}/api/businesses/${businessId}/runs/${runId}/export`,
       { method: 'POST', headers: { Authorization: 'Bearer token-ca' } }
     );
     expect(caExport.status).toBe(200);
     expect(caExport.headers.get('X-Export-Checksum')).toBe(initialChecksum);
+
+    const caSigned = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${exportId}/download`,
+      { headers: { Authorization: 'Bearer token-ca' } }
+    );
+    expect(caSigned.status).toBe(200);
 
     const exportsRes = await fetch(
       `${baseUrl}/api/businesses/${businessId}/exports`,
@@ -212,6 +233,7 @@ describe('Stage 4: Approval gating, export metadata & rules versioning', () => {
     expect(exportsRes.status).toBe(200);
     expect(exportsJson.exports.length).toBe(2);
     expect(exportsJson.exports[0].checksum).toBe(initialChecksum);
+    expect(exportsJson.exports[0].storage_path).toMatch(new RegExp(`^${businessId}/2026-11/exports/`));
   });
 
   it('produces identical totals and checksum when re-running same input with pinned rules_version', async () => {

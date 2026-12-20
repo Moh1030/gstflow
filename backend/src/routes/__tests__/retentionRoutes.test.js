@@ -55,6 +55,8 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
   let novRunId;
   let decRunId;
   let novStoragePath;
+  let novExportId;
+  let novExportStoragePath;
   let shareToken;
 
   beforeAll(async () => {
@@ -101,10 +103,12 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
       method: 'POST',
       headers: { Authorization: 'Bearer token-owner' }
     });
-    await fetch(`${baseUrl}/api/businesses/${businessId}/runs/${novRunId}/export`, {
+    const novExpRes = await fetch(`${baseUrl}/api/businesses/${businessId}/runs/${novRunId}/export`, {
       method: 'POST',
       headers: { Authorization: 'Bearer token-owner' }
     });
+    novExportId = novExpRes.headers.get('X-Export-Id');
+    novExportStoragePath = novExpRes.headers.get('X-Export-Storage-Path');
     const shareRes = await fetch(
       `${baseUrl}/api/businesses/${businessId}/runs/${novRunId}/share-links`,
       {
@@ -148,7 +152,7 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
     expect(putJson.retention.auto_delete_enabled).toBe(true);
     expect(putJson.caveats.length).toBeGreaterThanOrEqual(3);
 
-    // Verify Nov file is currently downloadable via signed URL
+    // Verify Nov upload AND Nov export file are currently downloadable via signed URLs
     const preDownload = await fetch(
       `${baseUrl}/api/businesses/${businessId}/storage/signed-download`,
       {
@@ -158,6 +162,13 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
       }
     );
     expect(preDownload.status).toBe(200);
+
+    const preExportDownload = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${novExportId}/download`,
+      { headers: { Authorization: 'Bearer token-owner' } }
+    );
+    expect(preExportDownload.status).toBe(200);
+    expect((await preExportDownload.json()).storagePath).toBe(novExportStoragePath);
 
     // Move only the November upload timestamp > 30 days into the past via future sweep date?
     // Wait: both were created just now, so age only November's run & keep December fresh using scheduled sweep + run-now or future asOf?
@@ -206,6 +217,26 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
       }
     );
     expect(deletedDownload.status).toBe(404);
+
+    const deletedExportById = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${novExportId}/download`,
+      { headers: { Authorization: 'Bearer token-owner' } }
+    );
+    expect(deletedExportById.status).toBe(404);
+
+    const deletedExportStorage = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/storage/signed-download`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-owner' },
+        body: JSON.stringify({
+          bucket: 'gstflow-exports',
+          storagePath: novExportStoragePath,
+          runId: novRunId
+        })
+      }
+    );
+    expect(deletedExportStorage.status).toBe(404);
   });
 
   it('requires exact typed confirmation for Delete my data and preserves only minimal non-personal audit record', async () => {
@@ -223,10 +254,15 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
       method: 'POST',
       headers: { Authorization: 'Bearer token-owner' }
     });
-    await fetch(`${baseUrl}/api/businesses/${businessId}/runs/${freshRunId}/export`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer token-owner' }
-    });
+    const freshExpRes = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/runs/${freshRunId}/export`,
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token-owner' }
+      }
+    );
+    const freshExportId = freshExpRes.headers.get('X-Export-Id');
+    const freshExportStoragePath = freshExpRes.headers.get('X-Export-Storage-Path');
 
     // Wrong typed confirmation is rejected
     const badConfirm = await fetch(`${baseUrl}/api/businesses/${businessId}/delete-my-data`, {
@@ -278,6 +314,26 @@ describe('Stage 8: Data retention policies, scheduled purge, and Delete my data'
       }
     );
     expect(signedAfter.status).toBe(404);
+
+    const exportDownloadAfter = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${freshExportId}/download`,
+      { headers: { Authorization: 'Bearer token-owner' } }
+    );
+    expect(exportDownloadAfter.status).toBe(404);
+
+    const exportStorageAfter = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/storage/signed-download`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-owner' },
+        body: JSON.stringify({
+          bucket: 'gstflow-exports',
+          storagePath: freshExportStoragePath,
+          runId: freshRunId
+        })
+      }
+    );
+    expect(exportStorageAfter.status).toBe(404);
 
     // Audit log preserves minimal non-personal record with zero PII
     const auditRes = await fetch(`${baseUrl}/api/businesses/${businessId}/audit-log`, {

@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { validateBody, validateParams } from '../middleware/validate.js';
 import {
   uuidParamSchema,
   runParamsSchema,
+  exportParamsSchema,
   createRulesVersionSchema,
   rerunBodySchema
 } from '../validation/schemas.js';
@@ -234,6 +236,15 @@ export function createApprovalRouter({ store, writeLimiter }) {
           exportMetadata
         });
 
+        const storagePath = `${req.params.businessId}/${run.period}/exports/${run.id}-${crypto.randomUUID()}.xlsx`;
+        await store.uploadExportObject(ctx, {
+          businessId: req.params.businessId,
+          runId: run.id,
+          storagePath,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: xlsxBuffer
+        });
+
         const exportRecord = await store.recordExport(ctx, {
           businessId: req.params.businessId,
           runId: run.id,
@@ -242,6 +253,7 @@ export function createApprovalRouter({ store, writeLimiter }) {
           engineVersion: run.engine_version,
           rulesVersion: run.rules_version,
           checksum,
+          storagePath,
           createdAt: exportedAt
         });
 
@@ -255,7 +267,8 @@ export function createApprovalRouter({ store, writeLimiter }) {
             runId: run.id,
             period: run.period,
             rulesVersion: run.rules_version,
-            checksum
+            checksum,
+            storagePath
           }
         });
 
@@ -267,6 +280,8 @@ export function createApprovalRouter({ store, writeLimiter }) {
           'Content-Disposition',
           `attachment; filename="gstflow-${run.period}-v${run.upload_version || 1}.xlsx"`
         );
+        res.setHeader('X-Export-Id', exportRecord.id);
+        res.setHeader('X-Export-Storage-Path', storagePath);
         res.setHeader('X-Export-Checksum', checksum);
         res.setHeader('X-Rules-Version', run.rules_version);
         res.setHeader('X-Run-Id', run.id);
@@ -295,6 +310,68 @@ export function createApprovalRouter({ store, writeLimiter }) {
         }
         const exports = await store.listExports(ctx, req.params.businessId);
         return res.json({ ok: true, exports });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.get(
+    '/businesses/:businessId/exports/:exportId/download',
+    validateParams(exportParamsSchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership) {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have access to this business.'
+            }
+          });
+        }
+
+        const exportRecord = await store.getExportById(
+          ctx,
+          req.params.businessId,
+          req.params.exportId
+        );
+        if (!exportRecord || !exportRecord.storage_path) {
+          return res.status(404).json({
+            ok: false,
+            error: {
+              code: 'EXPORT_NOT_FOUND',
+              message: 'Requested export file was not found or has been deleted.'
+            }
+          });
+        }
+
+        const signed = await store.createSignedDownloadUrl(ctx, req.params.businessId, {
+          bucket: 'gstflow-exports',
+          storagePath: exportRecord.storage_path,
+          runId: exportRecord.run_id
+        });
+
+        await recordAuditEvent(store, ctx, {
+          businessId: req.params.businessId,
+          actorRole: membership.role,
+          action: 'export.download_signed',
+          entityType: 'export',
+          entityId: exportRecord.id,
+          metadata: {
+            runId: exportRecord.run_id,
+            period: exportRecord.period,
+            storagePath: exportRecord.storage_path
+          }
+        });
+
+        return res.json({
+          ok: true,
+          export: exportRecord,
+          ...signed
+        });
       } catch (err) {
         return handleRouteError(res, err);
       }

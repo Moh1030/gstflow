@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { validateBody, validateParams } from '../middleware/validate.js';
 import {
@@ -242,6 +243,15 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           maskBuyerPii: false
         });
 
+        const storagePath = `${req.params.businessId}/${run.period}/ca-packs/${run.id}-${crypto.randomUUID()}.zip`;
+        await store.uploadExportObject(ctx, {
+          businessId: req.params.businessId,
+          runId: run.id,
+          storagePath,
+          contentType: 'application/zip',
+          buffer: archive.zipBuffer
+        });
+
         const exportRecord = await store.recordExport(ctx, {
           businessId: req.params.businessId,
           runId: run.id,
@@ -250,6 +260,7 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           engineVersion: run.engine_version,
           rulesVersion: run.rules_version,
           checksum: archive.checksum,
+          storagePath,
           createdAt: archive.exportedAt
         });
 
@@ -263,7 +274,8 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
             runId: run.id,
             period: run.period,
             rulesVersion: run.rules_version,
-            checksum: archive.checksum
+            checksum: archive.checksum,
+            storagePath
           }
         });
 
@@ -272,6 +284,8 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           'Content-Disposition',
           `attachment; filename="gstflow-ca-pack-${run.period}-v${run.upload_version || 1}.zip"`
         );
+        res.setHeader('X-Export-Id', exportRecord.id);
+        res.setHeader('X-Export-Storage-Path', storagePath);
         res.setHeader('X-Export-Checksum', archive.checksum);
         res.setHeader('X-Rules-Version', run.rules_version);
         return res.send(archive.zipBuffer);

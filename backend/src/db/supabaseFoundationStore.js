@@ -257,12 +257,29 @@ export function createSupabaseFoundationStore(options = {}) {
       };
     },
 
-    async createSignedDownloadUrl(ctx, _businessId, { bucket, storagePath }) {
+    async createSignedDownloadUrl(ctx, businessId, { bucket, storagePath }) {
+      const prefix = String(storagePath || '').split('/')[0];
+      if (!prefix || prefix !== businessId) {
+        throw createStoreError(
+          403,
+          'FORBIDDEN_STORAGE_PATH',
+          'Storage path does not belong to this business.'
+        );
+      }
       const client = db(ctx);
       const { data, error } = await client.storage
         .from(bucket)
         .createSignedUrl(storagePath, 120);
-      if (error) throw mapDbError(error, 'Could not issue signed download URL.');
+      if (error) {
+        if (error.statusCode === '404' || /not found/i.test(error.message || '')) {
+          throw createStoreError(
+            404,
+            'OBJECT_NOT_FOUND',
+            'Requested file has been deleted by retention or deletion policy.'
+          );
+        }
+        throw mapDbError(error, 'Could not issue signed download URL.');
+      }
       return {
         bucket,
         storagePath,
@@ -490,8 +507,68 @@ export function createSupabaseFoundationStore(options = {}) {
       return data;
     },
 
+    async uploadExportObject(ctx, { businessId, storagePath, buffer, contentType, runId = null }) {
+      const prefix = String(storagePath || '').split('/')[0];
+      if (!prefix || prefix !== businessId) {
+        throw createStoreError(
+          403,
+          'FORBIDDEN_STORAGE_PATH',
+          'Storage path does not belong to this business.'
+        );
+      }
+      const membership = await this.getMembership(ctx, businessId);
+      if (!membership) {
+        throw createStoreError(403, 'FORBIDDEN', 'You do not have access to this business.');
+      }
+      let storageClient = db(ctx);
+      if (membership.role === 'ca_readonly') {
+        const { data: run } = await storageClient
+          .from('processing_runs')
+          .select('id, approval_status')
+          .eq('business_id', businessId)
+          .eq('id', runId)
+          .maybeSingle();
+        if (!run || run.approval_status !== 'reviewed') {
+          throw createStoreError(
+            409,
+            'APPROVAL_REQUIRED',
+            'CA can export only Reviewed (approved) runs.'
+          );
+        }
+        storageClient = createAdminSupabaseClient();
+      }
+      const { error } = await storageClient.storage
+        .from('gstflow-exports')
+        .upload(storagePath, buffer, {
+          contentType: contentType || 'application/octet-stream',
+          upsert: false
+        });
+      if (error) throw mapDbError(error, 'Could not upload export file.');
+      return { bucket: 'gstflow-exports', storagePath };
+    },
+
     async recordExport(ctx, payload) {
-      const client = db(ctx);
+      const membership = await this.getMembership(ctx, payload.businessId);
+      if (!membership) {
+        throw createStoreError(403, 'FORBIDDEN', 'You do not have access to this business.');
+      }
+      let client = db(ctx);
+      if (membership.role === 'ca_readonly') {
+        const { data: run } = await client
+          .from('processing_runs')
+          .select('id, approval_status')
+          .eq('business_id', payload.businessId)
+          .eq('id', payload.runId)
+          .maybeSingle();
+        if (!run || run.approval_status !== 'reviewed') {
+          throw createStoreError(
+            409,
+            'APPROVAL_REQUIRED',
+            'CA can export only Reviewed (approved) runs.'
+          );
+        }
+        client = createAdminSupabaseClient();
+      }
       const { data, error } = await client
         .from('exports')
         .insert({
@@ -509,6 +586,18 @@ export function createSupabaseFoundationStore(options = {}) {
         .single();
       if (error) throw mapDbError(error, 'Could not record export.');
       return data;
+    },
+
+    async getExportById(ctx, businessId, exportId) {
+      const client = db(ctx);
+      const { data, error } = await client
+        .from('exports')
+        .select('*')
+        .eq('business_id', businessId)
+        .eq('id', exportId)
+        .maybeSingle();
+      if (error) throw mapDbError(error, 'Could not load export.');
+      return data || null;
     },
 
     async listExports(ctx, businessId) {

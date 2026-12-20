@@ -204,6 +204,20 @@ describe('Stage 7: CA read-only invite, hashed share links, masking, revocation 
     );
     expect(caRun1Pack.status).toBe(200);
     expect(caRun1Pack.headers.get('Content-Type')).toBe('application/zip');
+    const caPackExportId = caRun1Pack.headers.get('X-Export-Id');
+    const caPackStoragePath = caRun1Pack.headers.get('X-Export-Storage-Path');
+    expect(caPackExportId).toBeTruthy();
+    expect(caPackStoragePath).toMatch(new RegExp(`^${businessId}/2026-11/ca-packs/${run1Id}-.+\\.zip$`));
+
+    const signedPackRes = await fetch(
+      `${baseUrl}/api/businesses/${businessId}/exports/${caPackExportId}/download`,
+      { headers: { Authorization: 'Bearer token-ca' } }
+    );
+    expect(signedPackRes.status).toBe(200);
+    const signedPackJson = await signedPackRes.json();
+    expect(signedPackJson.bucket).toBe('gstflow-exports');
+    expect(signedPackJson.storagePath).toBe(caPackStoragePath);
+    expect(signedPackJson.signedUrl).toContain(caPackStoragePath);
 
     const zipBuf = Buffer.from(await caRun1Pack.arrayBuffer());
     const entries = readZipEntries(zipBuf);

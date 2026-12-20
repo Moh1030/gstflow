@@ -328,7 +328,11 @@ export function createInMemoryRlsStore() {
         );
       }
       const key = `${bucket}/${storagePath}`;
-      if (purgedStorageKeys.has(key) || (runId && !processingRuns.has(runId))) {
+      if (
+        purgedStorageKeys.has(key) ||
+        (runId && !processingRuns.has(runId)) ||
+        (bucket === 'gstflow-exports' && !storageObjects.has(key))
+      ) {
         throw createStoreError(
           404,
           'OBJECT_NOT_FOUND',
@@ -781,6 +785,41 @@ export function createInMemoryRlsStore() {
       return { run: { ...runRow }, transactions: storedTxs };
     },
 
+    async uploadExportObject(ctx, { businessId, storagePath, buffer, contentType, runId = null }) {
+      const membership = await this.getMembership(ctx, businessId);
+      if (!membership) {
+        throw createStoreError(403, 'FORBIDDEN', 'You do not have access to this business.');
+      }
+      const prefix = extractBusinessPrefix(storagePath);
+      if (prefix !== businessId) {
+        throw createStoreError(
+          403,
+          'FORBIDDEN_STORAGE_PATH',
+          'Storage path does not belong to this business.'
+        );
+      }
+      if (membership.role === 'ca_readonly') {
+        const run = runId ? processingRuns.get(runId) : null;
+        if (!run || run.business_id !== businessId || run.approval_status !== 'reviewed') {
+          throw createStoreError(
+            409,
+            'APPROVAL_REQUIRED',
+            'CA can export only Reviewed (approved) runs.'
+          );
+        }
+      }
+      const expKey = `gstflow-exports/${storagePath}`;
+      purgedStorageKeys.delete(expKey);
+      storageObjects.set(expKey, {
+        businessId,
+        runId,
+        contentType: contentType || 'application/octet-stream',
+        buffer: Buffer.isBuffer(buffer) ? Buffer.from(buffer) : Buffer.from(buffer || ''),
+        createdAt: Date.now()
+      });
+      return { bucket: 'gstflow-exports', storagePath };
+    },
+
     async recordExport(ctx, payload) {
       requireMember(ctx, payload.businessId);
       const row = {
@@ -801,9 +840,32 @@ export function createInMemoryRlsStore() {
       if (row.storage_path) {
         const expKey = `gstflow-exports/${row.storage_path}`;
         purgedStorageKeys.delete(expKey);
-        storageObjects.set(expKey, { businessId: payload.businessId, createdAt: Date.now() });
+        const existingObj = storageObjects.get(expKey);
+        storageObjects.set(expKey, {
+          businessId: payload.businessId,
+          runId: payload.runId,
+          contentType: existingObj?.contentType || 'application/octet-stream',
+          buffer: existingObj?.buffer || (payload.buffer ? Buffer.from(payload.buffer) : null),
+          createdAt: existingObj?.createdAt || Date.now()
+        });
       }
       return { ...row };
+    },
+
+    async getExportById(ctx, businessId, exportId) {
+      const membership = await this.getMembership(ctx, businessId);
+      if (!membership) {
+        throw createStoreError(403, 'FORBIDDEN', 'You do not have access to this business.');
+      }
+      const found = exportsList.find((e) => e.business_id === businessId && e.id === exportId);
+      if (!found) return null;
+      if (membership.role === 'ca_readonly') {
+        const run = processingRuns.get(found.run_id);
+        if (run?.approval_status !== 'reviewed') {
+          return null;
+        }
+      }
+      return { ...found };
     },
 
     async listExports(ctx, businessId) {
