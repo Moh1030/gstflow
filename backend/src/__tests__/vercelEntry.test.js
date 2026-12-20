@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
-import vercelHandler from '../../../api/index.js';
+import vercelHandler from '../../../api/index.mjs';
 
 describe('Vercel serverless handler (api/index.js)', () => {
   it('routes /api/health cleanly through Express app', async () => {

@@ -77,7 +77,7 @@ select cron.schedule(
 
 ## 4. Deploying to Vercel
 
-GSTFlow includes a root [vercel.json](../vercel.json) and serverless Express entrypoint [api/index.js](../api/index.js) that serve both the built Vite SPA (`frontend/dist`) and all `/api/*` endpoints from one Vercel project.
+GSTFlow includes a root [vercel.json](../vercel.json) and serverless Express entrypoint [api/index.mjs](../api/index.mjs) that serve both the built Vite SPA (`frontend/dist`) and all `/api/*` endpoints from one Vercel project.
 
 ### Vercel Project Settings
 - **Framework Preset:** Other (configured in `vercel.json`)
