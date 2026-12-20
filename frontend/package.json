@@ -10,16 +10,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "i18next": "^27.2.11",
-    "lucide-react": "^0.468.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "i18next": "^27.2.13",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
-    "@vitejs/plugin-react": "^4.3.4",
-    "jsdom": "^29.1.1",
-    "vitest": "^3.0.0"
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   }
 }

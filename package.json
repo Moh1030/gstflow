@@ -17,7 +17,7 @@
     "audit:verify": "npm --workspace=backend run audit:verify"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "concurrently": "^10.1.0"
   },
   "engines": {
     "node": ">=20.0.0"
