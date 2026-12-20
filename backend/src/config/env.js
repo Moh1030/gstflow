@@ -216,7 +216,7 @@ export function validateEnv(rawEnv = process.env) {
     port: d.PORT,
     nodeEnv: d.NODE_ENV,
     logLevel: d.LOG_LEVEL || defaultLogLevel,
-    corsOrigin: d.CORS_ORIGIN,
+    corsOrigin: rawCorsOrigins,
     corsOrigins,
     publicAppUrl: d.PUBLIC_APP_URL.replace(/\/+$/, ''),
     maxUploadSizeMb: d.MAX_UPLOAD_SIZE_MB,

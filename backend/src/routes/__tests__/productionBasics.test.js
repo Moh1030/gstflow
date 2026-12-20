@@ -14,6 +14,7 @@ describe('Task 1.5: Production basics (env validation, helmet, pino observabilit
     });
     expect(dev.port).toBe(4000);
     expect(dev.publicAppUrl).toBe('https://app.gstflow.example');
+    expect(dev.corsOrigins).toContain('http://localhost:5174');
 
     expect(() => validateEnv({ NODE_ENV: 'development', PORT: 'not-a-port' })).toThrow(
       /Invalid GSTFlow environment configuration.*PORT/
