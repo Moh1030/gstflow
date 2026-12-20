@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 export function createRateLimiters(options = {}) {
   const apiLimit = options.apiLimit ?? 120;
   const writeLimit = options.writeLimit ?? 30;
+  const shareLimit = options.shareLimit ?? 20;
   const windowMs = options.windowMs ?? 60 * 1000;
 
   const handler = (_req, res) => {
@@ -31,5 +32,14 @@ export function createRateLimiters(options = {}) {
     handler
   });
 
-  return { apiLimiter, writeLimiter };
+  const shareLimiter = rateLimit({
+    windowMs,
+    limit: shareLimit,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => req.ip || 'unknown-ip',
+    handler
+  });
+
+  return { apiLimiter, writeLimiter, shareLimiter };
 }

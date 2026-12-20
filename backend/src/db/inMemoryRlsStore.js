@@ -10,6 +10,7 @@ import {
   computeAuditRowHash,
   verifyAuditChainRows
 } from '../services/audit/auditChainService.js';
+import { verifySharePasscode } from '../services/share/shareLinkService.js';
 
 function createStoreError(status, code, message) {
   const err = new Error(message);
@@ -1180,7 +1181,10 @@ export function createInMemoryRlsStore() {
       return accepted;
     },
 
-    async createShareLink(ctx, { businessId, runId, tokenHash, expiresAt, maskBuyerPii = true }) {
+    async createShareLink(
+      ctx,
+      { businessId, runId, tokenHash, expiresAt, maskBuyerPii = true, passcodeHash = null }
+    ) {
       requireRole(ctx, businessId, ['owner']);
       const run = processingRuns.get(runId);
       if (!run || run.business_id !== businessId) {
@@ -1201,6 +1205,8 @@ export function createInMemoryRlsStore() {
         business_id: businessId,
         run_id: runId,
         token_hash: tokenHash,
+        passcode_hash: passcodeHash || null,
+        has_passcode: Boolean(passcodeHash),
         expires_at: expiresAt,
         revoked_at: null,
         revoked_by: null,
@@ -1211,7 +1217,7 @@ export function createInMemoryRlsStore() {
         created_at: now
       };
       shareLinks.set(id, row);
-      const { token_hash: _hidden, ...publicRow } = row;
+      const { token_hash: _hidden, passcode_hash: _hiddenPass, ...publicRow } = row;
       return publicRow;
     },
 
@@ -1220,7 +1226,10 @@ export function createInMemoryRlsStore() {
       return Array.from(shareLinks.values())
         .filter((l) => l.business_id === businessId)
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-        .map(({ token_hash: _hidden, ...rest }) => ({ ...rest }));
+        .map(({ token_hash: _hidden, passcode_hash: _hiddenPass, ...rest }) => ({
+          ...rest,
+          has_passcode: Boolean(rest.has_passcode)
+        }));
     },
 
     async revokeShareLink(ctx, businessId, linkId) {
@@ -1233,11 +1242,11 @@ export function createInMemoryRlsStore() {
         revoked_by: existing.revoked_by || ctx.user.id
       };
       shareLinks.set(linkId, updated);
-      const { token_hash: _hidden, ...publicRow } = updated;
+      const { token_hash: _hidden, passcode_hash: _hiddenPass, ...publicRow } = updated;
       return publicRow;
     },
 
-    async resolveShareSnapshot(tokenHash) {
+    async resolveShareSnapshot(tokenHash, { passcode = '', ipHash = null, userAgentHash = null } = {}) {
       let found = null;
       for (const link of shareLinks.values()) {
         if (link.token_hash === tokenHash) {
@@ -1256,7 +1265,7 @@ export function createInMemoryRlsStore() {
       const run = processingRuns.get(found.run_id);
       const business = businesses.get(found.business_id);
       if (!run || !business || run.business_id !== found.business_id) {
-        throw createStoreError(404, 'SNAPSHOT_NOT_FOUND', 'Shared run snapshot no longer exists.');
+        throw createStoreError(404, 'SHARE_LINK_NOT_FOUND', 'Share link not found or unavailable.');
       }
       if (run.approval_status !== 'reviewed') {
         throw createStoreError(
@@ -1264,6 +1273,19 @@ export function createInMemoryRlsStore() {
           'APPROVAL_REQUIRED',
           'This run is no longer in Reviewed state (edited or reopened). Share link access paused until owner re-approves.'
         );
+      }
+
+      if (found.passcode_hash) {
+        if (!passcode) {
+          throw createStoreError(
+            401,
+            'PASSCODE_REQUIRED',
+            'This CA share link requires an owner-set passcode.'
+          );
+        }
+        if (!verifySharePasscode(passcode, found.passcode_hash)) {
+          throw createStoreError(403, 'INVALID_PASSCODE', 'Incorrect share passcode.');
+        }
       }
 
       const now = new Date().toISOString();
@@ -1293,12 +1315,14 @@ export function createInMemoryRlsStore() {
         metadata_json: {
           runId: run.id,
           period: run.period,
-          accessCount: updatedLink.access_count
+          accessCount: updatedLink.access_count,
+          ipHash: ipHash || null,
+          userAgentHash: userAgentHash || null
         },
         created_at: now
       });
 
-      const { token_hash: _hidden, ...publicLink } = updatedLink;
+      const { token_hash: _hidden, passcode_hash: _hiddenPass, ...publicLink } = updatedLink;
       return {
         link: publicLink,
         business: { ...business },

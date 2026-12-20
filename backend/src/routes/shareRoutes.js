@@ -7,7 +7,12 @@ import {
   createShareLinkSchema,
   shareLinkParamsSchema
 } from '../validation/schemas.js';
-import { generateShareToken, hashShareToken } from '../services/share/shareLinkService.js';
+import {
+  generateShareToken,
+  hashShareToken,
+  hashSharePasscode,
+  hashClientAttribute
+} from '../services/share/shareLinkService.js';
 import {
   generateCaPackArchive,
   maskTransactionBuyerPii
@@ -91,13 +96,15 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           req.body?.expiresAt ||
           new Date(Date.now() + Number(req.body?.expiresInHours || 72) * 3600 * 1000).toISOString();
         const maskBuyerPii = req.body?.maskBuyerPii !== false;
+        const passcodeHash = req.body?.passcode ? hashSharePasscode(req.body.passcode) : null;
 
         const created = await store.createShareLink(ctx, {
           businessId: req.params.businessId,
           runId: req.params.runId,
           tokenHash,
           expiresAt,
-          maskBuyerPii
+          maskBuyerPii,
+          passcodeHash
         });
 
         await recordAuditEvent(store, ctx, {
@@ -109,7 +116,8 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           metadata: {
             runId: req.params.runId,
             expiresAt,
-            maskBuyerPii
+            maskBuyerPii,
+            passcodeProtected: Boolean(passcodeHash)
           }
         });
 
@@ -298,17 +306,30 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
   return router;
 }
 
-export function createPublicShareRouter({ store }) {
+export function createPublicShareRouter({ store, shareLimiter = null }) {
   const router = express.Router();
+  if (shareLimiter) {
+    router.use('/share', shareLimiter);
+  }
 
   router.get('/share/:token', async (req, res) => {
     try {
       const tokenHash = hashShareToken(req.params.token);
-      const snapshot = await store.resolveShareSnapshot(tokenHash);
+      const passcode = req.get('x-share-passcode') || '';
+      const ipHash = hashClientAttribute(req.ip || req.socket?.remoteAddress || '');
+      const userAgentHash = hashClientAttribute(req.get('user-agent') || '');
+      const snapshot = await store.resolveShareSnapshot(tokenHash, {
+        passcode,
+        ipHash,
+        userAgentHash
+      });
       if (!snapshot) {
         return res.status(404).json({
           ok: false,
-          error: { code: 'SHARE_LINK_NOT_FOUND', message: 'Invalid CA share link.' }
+          error: {
+            code: 'SHARE_LINK_NOT_FOUND',
+            message: 'Share link not found or unavailable.'
+          }
         });
       }
 
@@ -372,11 +393,21 @@ export function createPublicShareRouter({ store }) {
   router.get('/share/:token/ca-pack', async (req, res) => {
     try {
       const tokenHash = hashShareToken(req.params.token);
-      const snapshot = await store.resolveShareSnapshot(tokenHash);
+      const passcode = req.get('x-share-passcode') || '';
+      const ipHash = hashClientAttribute(req.ip || req.socket?.remoteAddress || '');
+      const userAgentHash = hashClientAttribute(req.get('user-agent') || '');
+      const snapshot = await store.resolveShareSnapshot(tokenHash, {
+        passcode,
+        ipHash,
+        userAgentHash
+      });
       if (!snapshot) {
         return res.status(404).json({
           ok: false,
-          error: { code: 'SHARE_LINK_NOT_FOUND', message: 'Invalid CA share link.' }
+          error: {
+            code: 'SHARE_LINK_NOT_FOUND',
+            message: 'Share link not found or unavailable.'
+          }
         });
       }
 

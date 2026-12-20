@@ -18,6 +18,18 @@ export function createUserSupabaseClient(accessToken, env = getEnvConfig()) {
   });
 }
 
+export function createAnonSupabaseClient(env = getEnvConfig()) {
+  if (!isSupabaseConfigured(env)) {
+    return null;
+  }
+  return createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false
+    }
+  });
+}
+
 export function createAdminSupabaseClient(env = getEnvConfig()) {
   if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
     return null;

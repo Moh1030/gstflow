@@ -53,7 +53,7 @@ export function createApp(options = {}) {
   );
   app.use(express.json({ limit: '15mb' }));
 
-  const { apiLimiter, writeLimiter } = createRateLimiters(options.rateLimit);
+  const { apiLimiter, writeLimiter, shareLimiter } = createRateLimiters(options.rateLimit);
   app.use('/api', apiLimiter);
 
   // Phase 1 stateless preparation routes
@@ -72,7 +72,7 @@ export function createApp(options = {}) {
   app.locals.mailer = mailer;
   app.locals.whatsappAdapter = whatsappAdapter;
   // Stage 7 token-authenticated read-only CA snapshot links (no Bearer JWT required)
-  app.use('/api', createPublicShareRouter({ store }));
+  app.use('/api', createPublicShareRouter({ store, shareLimiter }));
   const authMiddleware = createAuthMiddleware({ verifyToken: options.verifyToken });
   app.use(
     '/api',

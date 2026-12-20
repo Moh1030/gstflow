@@ -186,7 +186,14 @@ export const createShareLinkSchema = z
   .object({
     expiresInHours: z.coerce.number().min(1).max(24 * 30).optional().default(72),
     expiresAt: z.string().datetime().optional(),
-    maskBuyerPii: z.boolean().optional().default(true)
+    maskBuyerPii: z.boolean().optional().default(true),
+    passcode: z
+      .string()
+      .trim()
+      .min(4, 'Share passcode must be 4 to 64 characters.')
+      .max(64, 'Share passcode must be 4 to 64 characters.')
+      .optional()
+      .nullable()
   })
   .strict()
   .optional()

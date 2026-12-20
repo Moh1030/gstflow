@@ -4,6 +4,7 @@ export function ShareLinksPanel({ businessId, authToken, defaultRunId = '' }) {
   const [runId, setRunId] = useState(defaultRunId);
   const [expiresInHours, setExpiresInHours] = useState(72);
   const [maskBuyerPii, setMaskBuyerPii] = useState(true);
+  const [passcode, setPasscode] = useState('');
   const [links, setLinks] = useState([]);
   const [createdUrl, setCreatedUrl] = useState('');
   const [copied, setCopied] = useState(false);
@@ -44,7 +45,8 @@ export function ShareLinksPanel({ businessId, authToken, defaultRunId = '' }) {
         },
         body: JSON.stringify({
           expiresInHours: Number(expiresInHours || 72),
-          maskBuyerPii
+          maskBuyerPii,
+          ...(passcode.trim() ? { passcode: passcode.trim() } : {})
         })
       });
       const data = await res.json();
@@ -140,6 +142,22 @@ export function ShareLinksPanel({ businessId, authToken, defaultRunId = '' }) {
             style={{ width: 96 }}
             value={expiresInHours}
             onChange={(e) => setExpiresInHours(Number(e.target.value))}
+          />
+        </div>
+        <div>
+          <label htmlFor="share-passcode" style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+            Passcode (optional)
+          </label>
+          <input
+            id="share-passcode"
+            type="password"
+            minLength={4}
+            maxLength={64}
+            className="text-input tabular"
+            style={{ width: 140 }}
+            placeholder="4+ chars"
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
           />
         </div>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, paddingBottom: 6 }}>

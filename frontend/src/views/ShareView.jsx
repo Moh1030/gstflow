@@ -44,21 +44,28 @@ export function ShareView({ token }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [submittedPasscode, setSubmittedPasscode] = useState('');
   const [activeTab, setActiveTab] = useState('summary');
   const [reconFilter, setReconFilter] = useState('ALL');
 
-  useEffect(() => {
-    let cancelled = false;
+  const fetchSnapshot = (pass = '') => {
     setLoading(true);
     setError(null);
-    fetch(`/api/share/${encodeURIComponent(token)}`)
+    const headers = pass ? { 'X-Share-Passcode': pass } : {};
+    return fetch(`/api/share/${encodeURIComponent(token)}`, { headers })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok || !data?.ok) {
-          throw data?.error || { code: 'SHARE_LINK_NOT_FOUND', message: 'Share link not found.' };
+          throw data?.error || { code: 'SHARE_LINK_NOT_FOUND', message: 'Share link not found or unavailable.' };
         }
         return data;
-      })
+      });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSnapshot('')
       .then((data) => {
         if (!cancelled) setSnapshot(data);
       })
@@ -72,6 +79,33 @@ export function ShareView({ token }) {
       cancelled = true;
     };
   }, [token]);
+
+  const handleUnlockWithPasscode = (e) => {
+    e.preventDefault();
+    const pass = passcodeInput.trim();
+    if (!pass) return;
+    fetchSnapshot(pass)
+      .then((data) => {
+        setSubmittedPasscode(pass);
+        setSnapshot(data);
+      })
+      .catch((err) => setError(err))
+      .finally(() => setLoading(false));
+  };
+
+  const handleDownloadPackWithPasscode = async () => {
+    const res = await fetch(`/api/share/${encodeURIComponent(token)}/ca-pack`, {
+      headers: { 'X-Share-Passcode': submittedPasscode }
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gstflow-ca-pack-${snapshot?.run?.period || 'export'}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const transactions = snapshot?.transactions || [];
   const summaries = snapshot?.run?.summaries || {};
@@ -161,16 +195,26 @@ export function ShareView({ token }) {
           <span style={{ fontWeight: 600, fontSize: 15 }}>GSTFlow</span>
           <span style={{ color: 'var(--slate)', fontSize: 13 }}>Read-only CA snapshot</span>
         </div>
-        {snapshot && (
-          <a
-            href={`/api/share/${encodeURIComponent(token)}/ca-pack`}
-            className="btn btn-primary"
-            style={{ textDecoration: 'none' }}
-          >
-            <Download size={15} aria-hidden="true" />
-            <span>Download CA Pack</span>
-          </a>
-        )}
+        {snapshot &&
+          (submittedPasscode ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleDownloadPackWithPasscode}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span>Download CA Pack</span>
+            </button>
+          ) : (
+            <a
+              href={`/api/share/${encodeURIComponent(token)}/ca-pack`}
+              className="btn btn-primary"
+              style={{ textDecoration: 'none' }}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span>Download CA Pack</span>
+            </a>
+          ))}
       </header>
 
       <div className="notice-bar" role="note">
@@ -184,7 +228,32 @@ export function ShareView({ token }) {
           </div>
         )}
 
-        {!loading && error && (() => {
+        {!loading && error && (error.code === 'PASSCODE_REQUIRED' || error.code === 'INVALID_PASSCODE') && (
+          <div className="ledger-panel">
+            <form className="ledger-section" onSubmit={handleUnlockWithPasscode}>
+              <h1 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 600 }}>Passcode required</h1>
+              <p className="prose" style={{ margin: '0 0 12px', color: 'var(--slate)' }}>
+                {error.code === 'INVALID_PASSCODE'
+                  ? 'Incorrect passcode. Verify the share passcode with the business owner.'
+                  : 'Enter the owner-set passcode to view this read-only CA snapshot.'}
+              </p>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  type="password"
+                  className="text-input tabular"
+                  placeholder="Enter passcode"
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary">
+                  Unlock snapshot
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {!loading && error && error.code !== 'PASSCODE_REQUIRED' && error.code !== 'INVALID_PASSCODE' && (() => {
           const info = renderFriendlyError(error);
           return (
             <div className="ledger-panel">

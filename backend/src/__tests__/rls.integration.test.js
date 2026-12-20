@@ -76,6 +76,13 @@ describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
     expect(sqlAll).toMatch(/CREATE TRIGGER trg_uploads_block_closed_period/i);
     expect(sqlAll).toMatch(/CREATE TRIGGER trg_transaction_edits_block_closed_period/i);
   });
+
+  it('defines narrow SECURITY DEFINER share link RPCs and passcode_hash in migration 014', () => {
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS passcode_hash/i);
+    expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.resolve_share_link_snapshot/i);
+    expect(sqlAll).toMatch(/SECURITY DEFINER/i);
+    expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.record_share_link_access/i);
+  });
 });
 
 const hasLiveSupabase = Boolean(

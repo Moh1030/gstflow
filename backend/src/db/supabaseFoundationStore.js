@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
-import { createUserSupabaseClient, createAdminSupabaseClient } from './supabaseClient.js';
+import {
+  createUserSupabaseClient,
+  createAnonSupabaseClient,
+  createAdminSupabaseClient
+} from './supabaseClient.js';
 import {
   buildValidatedTemplateConfig,
   isPlatformAdmin
 } from '../services/templates/mappingTemplateService.js';
+import { verifySharePasscode } from '../services/share/shareLinkService.js';
 
 function createStoreError(status, code, message) {
   const err = new Error(message);
@@ -56,6 +61,19 @@ export function mapDbError(error, fallbackMessage) {
  */
 export function createSupabaseFoundationStore(options = {}) {
   const getUserClient = options.getUserClient || createUserSupabaseClient;
+  const getAnonClient = options.getAnonClient || createAnonSupabaseClient;
+
+  function anonDb() {
+    const client = getAnonClient();
+    if (!client) {
+      throw createStoreError(
+        503,
+        'SUPABASE_NOT_CONFIGURED',
+        'Supabase environment variables are not configured.'
+      );
+    }
+    return client;
+  }
 
   function db(ctx) {
     const client = getUserClient(ctx.accessToken);
@@ -892,7 +910,10 @@ export function createSupabaseFoundationStore(options = {}) {
       return accepted;
     },
 
-    async createShareLink(ctx, { businessId, runId, tokenHash, expiresAt, maskBuyerPii = true }) {
+    async createShareLink(
+      ctx,
+      { businessId, runId, tokenHash, expiresAt, maskBuyerPii = true, passcodeHash = null }
+    ) {
       const client = db(ctx);
       const { data: run, error: runErr } = await client
         .from('processing_runs')
@@ -916,6 +937,7 @@ export function createSupabaseFoundationStore(options = {}) {
           business_id: businessId,
           run_id: runId,
           token_hash: tokenHash,
+          passcode_hash: passcodeHash || null,
           expires_at: expiresAt,
           mask_buyer_pii: Boolean(maskBuyerPii),
           created_by: ctx.user.id
@@ -923,18 +945,21 @@ export function createSupabaseFoundationStore(options = {}) {
         .select('id, business_id, run_id, expires_at, revoked_at, revoked_by, mask_buyer_pii, last_accessed_at, access_count, created_by, created_at')
         .single();
       if (error) throw mapDbError(error, 'Could not create CA share link.');
-      return data;
+      return { ...data, has_passcode: Boolean(passcodeHash) };
     },
 
     async listShareLinks(ctx, businessId) {
       const client = db(ctx);
       const { data, error } = await client
         .from('share_links')
-        .select('id, business_id, run_id, expires_at, revoked_at, revoked_by, mask_buyer_pii, last_accessed_at, access_count, created_by, created_at')
+        .select('id, business_id, run_id, expires_at, revoked_at, revoked_by, mask_buyer_pii, passcode_hash, last_accessed_at, access_count, created_by, created_at')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false });
       if (error) throw mapDbError(error, 'Could not load share links.');
-      return data || [];
+      return (data || []).map(({ passcode_hash: pHash, ...rest }) => ({
+        ...rest,
+        has_passcode: Boolean(pHash)
+      }));
     },
 
     async revokeShareLink(ctx, businessId, linkId) {
@@ -950,31 +975,21 @@ export function createSupabaseFoundationStore(options = {}) {
       return data || null;
     },
 
-    async resolveShareSnapshot(tokenHash) {
-      const admin = createAdminSupabaseClient();
-      const { data: link, error: linkErr } = await admin
-        .from('share_links')
-        .select('*')
-        .eq('token_hash', tokenHash)
-        .maybeSingle();
-      if (linkErr) throw mapDbError(linkErr, 'Could not look up share link.');
-      if (!link) return null;
-      if (link.revoked_at) {
+    async resolveShareSnapshot(tokenHash, { passcode = '', ipHash = null, userAgentHash = null } = {}) {
+      const client = anonDb();
+      const { data: payload, error: rpcErr } = await client.rpc('resolve_share_link_snapshot', {
+        p_token_hash: tokenHash
+      });
+      if (rpcErr) throw mapDbError(rpcErr, 'Could not look up share link.');
+      if (!payload) return null;
+
+      if (payload.status === 'SHARE_LINK_REVOKED') {
         throw createStoreError(410, 'SHARE_LINK_REVOKED', 'This CA share link has been revoked.');
       }
-      if (new Date(link.expires_at).getTime() <= Date.now()) {
+      if (payload.status === 'SHARE_LINK_EXPIRED') {
         throw createStoreError(410, 'SHARE_LINK_EXPIRED', 'This CA share link has expired.');
       }
-
-      const [{ data: run }, { data: business }, { data: gstins }] = await Promise.all([
-        admin.from('processing_runs').select('*, uploads(*)').eq('id', link.run_id).maybeSingle(),
-        admin.from('businesses').select('*').eq('id', link.business_id).maybeSingle(),
-        admin.from('gstin_registrations').select('*').eq('business_id', link.business_id)
-      ]);
-      if (!run || !business || run.business_id !== link.business_id) {
-        throw createStoreError(404, 'SNAPSHOT_NOT_FOUND', 'Shared run snapshot no longer exists.');
-      }
-      if (run.approval_status !== 'reviewed') {
+      if (payload.status === 'APPROVAL_REQUIRED') {
         throw createStoreError(
           403,
           'APPROVAL_REQUIRED',
@@ -982,56 +997,46 @@ export function createSupabaseFoundationStore(options = {}) {
         );
       }
 
-      const now = new Date().toISOString();
-      const nextCount = (link.access_count || 0) + 1;
-      await admin
-        .from('share_links')
-        .update({ access_count: nextCount, last_accessed_at: now })
-        .eq('id', link.id);
-
-      const [{ data: txs }, { data: rulesRow }] = await Promise.all([
-        admin
-          .from('transactions')
-          .select('*')
-          .eq('run_id', run.id)
-          .order('row_index', { ascending: true }),
-        admin.from('rules_versions').select('*').eq('version_id', run.rules_version).maybeSingle()
-      ]);
-
-      await admin.from('audit_log').insert({
-        business_id: link.business_id,
-        actor_user_id: null,
-        actor_role: 'share_link',
-        action: 'share_link.accessed',
-        entity_type: 'share_link',
-        entity_id: link.id,
-        metadata_json: {
-          runId: run.id,
-          period: run.period,
-          accessCount: nextCount
+      if (payload.passcodeHash) {
+        if (!passcode) {
+          throw createStoreError(
+            401,
+            'PASSCODE_REQUIRED',
+            'This CA share link requires an owner-set passcode.'
+          );
         }
-      });
+        if (!verifySharePasscode(passcode, payload.passcodeHash)) {
+          throw createStoreError(403, 'INVALID_PASSCODE', 'Incorrect share passcode.');
+        }
+      }
 
-      const upload = run.uploads || null;
-      const { uploads: _ignored, ...runFields } = run;
-      const { token_hash: _hidden, ...publicLink } = {
-        ...link,
-        access_count: nextCount,
-        last_accessed_at: now
-      };
+      const { data: accessMeta, error: accessErr } = await client.rpc('record_share_link_access', {
+        p_token_hash: tokenHash,
+        p_ip_hash: ipHash || null,
+        p_user_agent_hash: userAgentHash || null
+      });
+      if (accessErr) throw mapDbError(accessErr, 'Could not record share link access.');
+
+      const { passcodeHash: _strippedPass, hasPasscode: _hp, status: _st, ...snapshot } = payload;
+      const run = snapshot.run || {};
+      const upload = snapshot.upload || null;
 
       return {
-        link: publicLink,
-        business,
-        gstins: gstins || [],
+        link: {
+          ...snapshot.link,
+          access_count: accessMeta?.accessCount ?? snapshot.link?.access_count ?? 1,
+          last_accessed_at: accessMeta?.lastAccessedAt ?? snapshot.link?.last_accessed_at
+        },
+        business: snapshot.business,
+        gstins: snapshot.gstins || [],
         upload,
         run: {
-          ...runFields,
+          ...run,
           upload_version: upload?.version ?? null,
           file_name: upload?.file_name ?? null
         },
-        transactions: txs || [],
-        rulesVersionRecord: rulesRow || null
+        transactions: snapshot.transactions || [],
+        rulesVersionRecord: snapshot.rulesVersionRecord || null
       };
     },
 
