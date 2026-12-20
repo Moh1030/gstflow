@@ -12,12 +12,27 @@ function createStoreError(status, code, message) {
   return err;
 }
 
-function mapDbError(error, fallbackMessage) {
+export function mapDbError(error, fallbackMessage) {
   if (!error) return createStoreError(500, 'DB_ERROR', fallbackMessage);
   if (error.code === '42501') {
     return createStoreError(403, 'FORBIDDEN', 'You do not have permission for this action.');
   }
   if (error.code === '23505') {
+    const detailText = `${error.message || ''} ${error.details || ''} ${error.constraint || ''}`;
+    if (detailText.includes('uq_uploads_no_duplicate_hash')) {
+      return createStoreError(
+        409,
+        'DUPLICATE_FILE_UPLOAD',
+        'This exact file has already been uploaded for this business, GSTIN, and period.'
+      );
+    }
+    if (detailText.includes('uq_transactions_unique_active_line')) {
+      return createStoreError(
+        409,
+        'DUPLICATE_ACTIVE_INVOICE_LINE',
+        'Duplicate active invoice line detected.'
+      );
+    }
     return createStoreError(409, 'CONFLICT', 'A matching record already exists.');
   }
   return createStoreError(400, 'DB_ERROR', error.message || fallbackMessage);
@@ -27,9 +42,11 @@ function mapDbError(error, fallbackMessage) {
  * Supabase store executing queries via the authenticated user's JWT so PostgreSQL RLS
  * is enforced on every read and write.
  */
-export function createSupabaseFoundationStore() {
+export function createSupabaseFoundationStore(options = {}) {
+  const getUserClient = options.getUserClient || createUserSupabaseClient;
+
   function db(ctx) {
-    const client = createUserSupabaseClient(ctx.accessToken);
+    const client = getUserClient(ctx.accessToken);
     if (!client) {
       throw createStoreError(
         503,
@@ -277,101 +294,27 @@ export function createSupabaseFoundationStore() {
 
     async persistUploadAndRun(ctx, payload) {
       const client = db(ctx);
-      let existingQuery = client
-        .from('uploads')
-        .select('*')
-        .eq('business_id', payload.businessId)
-        .eq('period', payload.period)
-        .neq('status', 'deleted')
-        .order('version', { ascending: false });
-
-      if (payload.gstinRegistrationId) {
-        existingQuery = existingQuery.eq('gstin_registration_id', payload.gstinRegistrationId);
-      } else {
-        existingQuery = existingQuery.is('gstin_registration_id', null);
-      }
-
-      const { data: existingList, error: listErr } = await existingQuery;
-      if (listErr) throw mapDbError(listErr, 'Could not query existing upload versions.');
-
-      const maxVersion = existingList && existingList.length > 0 ? existingList[0].version : 0;
-      const prevCurrent = (existingList || []).find((u) => u.is_current) || null;
-
-      if (prevCurrent) {
-        const { error: supErr } = await client
-          .from('uploads')
-          .update({ is_current: false, status: 'superseded' })
-          .eq('id', prevCurrent.id);
-        if (supErr) throw mapDbError(supErr, 'Could not supersede previous upload version.');
-      }
-
-      const { data: uploadRow, error: upErr } = await client
-        .from('uploads')
-        .insert({
-          business_id: payload.businessId,
-          gstin_registration_id: payload.gstinRegistrationId || null,
-          marketplace: payload.marketplace,
-          period: payload.period,
-          version: maxVersion + 1,
-          supersedes_id: prevCurrent ? prevCurrent.id : null,
-          is_current: true,
-          file_name: payload.fileName,
-          file_hash: payload.fileHash,
-          file_size_bytes: payload.fileSizeBytes,
-          storage_path: payload.storagePath,
-          status: 'processed',
-          uploaded_by: ctx.user.id
-        })
-        .select()
-        .single();
-      if (upErr) throw mapDbError(upErr, 'Could not save upload record.');
-
-      const { data: runRow, error: runErr } = await client
-        .from('processing_runs')
-        .insert({
-          business_id: payload.businessId,
-          upload_id: uploadRow.id,
-          gstin_registration_id: payload.gstinRegistrationId || null,
-          period: payload.period,
-          run_number: 1,
-          engine_version: payload.engineVersion,
-          rules_version: payload.rulesVersion,
-          mapping_template_id: payload.mappingTemplateId || null,
-          mapping_template_version: payload.mappingTemplateVersion,
-          status: 'completed',
-          approval_status: 'pending_review',
-          counts_json: payload.countsJson,
-          reportable_taxable_paise: payload.reportablePaise.taxable,
-          reportable_igst_paise: payload.reportablePaise.igst,
-          reportable_cgst_paise: payload.reportablePaise.cgst,
-          reportable_sgst_paise: payload.reportablePaise.sgst,
-          reportable_utgst_paise: payload.reportablePaise.utgst,
-          reportable_cess_paise: payload.reportablePaise.cess,
-          reportable_total_tax_paise: payload.reportablePaise.totalTax,
-          reportable_invoice_total_paise: payload.reportablePaise.invoiceTotal,
-          is_reconciled: payload.isReconciled,
-          summaries_json: payload.summariesJson,
-          started_by: ctx.user.id
-        })
-        .select()
-        .single();
-      if (runErr) throw mapDbError(runErr, 'Could not save processing run.');
-
-      const rowsToInsert = payload.transactions.map((t) => ({
-        ...t,
-        run_id: runRow.id,
-        upload_id: uploadRow.id
-      }));
-
-      const { error: txErr } = await client.from('transactions').insert(rowsToInsert);
-      if (txErr) throw mapDbError(txErr, 'Could not save transactions.');
-
-      return {
-        upload: uploadRow,
-        run: runRow,
-        supersededUploadId: prevCurrent ? prevCurrent.id : null,
-        transactionCount: rowsToInsert.length
-      };
+      const { data, error } = await client.rpc('persist_upload_and_run_atomic', {
+        p_business_id: payload.businessId,
+        p_gstin_registration_id: payload.gstinRegistrationId || null,
+        p_marketplace: payload.marketplace,
+        p_period: payload.period,
+        p_file_name: payload.fileName,
+        p_file_hash: payload.fileHash,
+        p_file_size_bytes: payload.fileSizeBytes,
+        p_storage_path: payload.storagePath,
+        p_engine_version: payload.engineVersion,
+        p_rules_version: payload.rulesVersion,
+        p_mapping_template_id: payload.mappingTemplateId || null,
+        p_mapping_template_version: payload.mappingTemplateVersion || 1,
+        p_counts_json: payload.countsJson,
+        p_reportable_paise: payload.reportablePaise,
+        p_is_reconciled: Boolean(payload.isReconciled),
+        p_summaries_json: payload.summariesJson,
+        p_transactions: payload.transactions || []
+      });
+      if (error) throw mapDbError(error, 'Could not save upload, run, and transactions.');
+      return data;
     },
 
     async listHistory(ctx, businessId) {
@@ -432,111 +375,24 @@ export function createSupabaseFoundationStore() {
 
     async saveTransactionEditAndRevalidation(ctx, payload) {
       const client = db(ctx);
-      if (payload.action === 'revert') {
-        const { error: deactErr } = await client
-          .from('transaction_edits')
-          .update({ is_active: false })
-          .eq('business_id', payload.businessId)
-          .eq('transaction_id', payload.transactionId)
-          .eq('is_active', true);
-        if (deactErr) throw mapDbError(deactErr, 'Could not deactivate prior edits.');
-      }
-
-      const { data: editRecord, error: editErr } = await client
-        .from('transaction_edits')
-        .insert({
-          business_id: payload.businessId,
-          run_id: payload.runId,
-          transaction_id: payload.transactionId,
-          action: payload.action,
-          field_name: payload.fieldName,
-          before_value: payload.beforeValue,
-          after_value: payload.afterValue,
-          reason: payload.reason,
-          revalidated_result_json: payload.revalidatedResultJson,
-          is_active: payload.action === 'edit',
-          edited_by: ctx.user.id
-        })
-        .select()
-        .single();
-      if (editErr) throw mapDbError(editErr, 'Could not record transaction edit.');
-
-      // Update effective fields only (source_row_json & computed_result_json remain untouched)
-      for (const item of payload.updatedTransactions) {
-        const { error: txErr } = await client
-          .from('transactions')
-          .update({
-            invoice_date: item.effectiveRow.invoice_date,
-            transaction_type: item.effectiveRow.transaction_type,
-            hsn_code: item.effectiveRow.hsn_code,
-            buyer_gstin: item.effectiveRow.buyer_gstin,
-            ship_from_state_code: item.effectiveRow.ship_from_state_code,
-            place_of_supply_code: item.effectiveRow.place_of_supply_code,
-            gst_rate_bps: item.effectiveRow.gst_rate_bps,
-            effective_taxable_paise: item.effectiveRow.effective_taxable_paise,
-            effective_igst_paise: item.effectiveRow.effective_igst_paise,
-            effective_cgst_paise: item.effectiveRow.effective_cgst_paise,
-            effective_sgst_paise: item.effectiveRow.effective_sgst_paise,
-            effective_utgst_paise: item.effectiveRow.effective_utgst_paise,
-            effective_cess_paise: item.effectiveRow.effective_cess_paise,
-            effective_total_tax_paise: item.effectiveRow.effective_total_tax_paise,
-            effective_invoice_total_paise: item.effectiveRow.effective_invoice_total_paise,
-            effective_status: item.effectiveRow.effective_status,
-            effective_category: item.effectiveRow.effective_category,
-            is_reportable: item.effectiveRow.is_reportable,
-            is_edited: item.isEdited,
-            effective_json: {
-              ...item.effectiveRow.effective_json,
-              id: item.id,
-              isEdited: item.isEdited
-            }
-          })
-          .eq('business_id', payload.businessId)
-          .eq('id', item.id);
-        if (txErr) throw mapDbError(txErr, 'Could not update effective transaction fields.');
-      }
-
-      const { data: currentRun } = await client
-        .from('processing_runs')
-        .select('approval_status')
-        .eq('id', payload.runId)
-        .single();
-
-      const nextApproval =
-        currentRun?.approval_status === 'reviewed'
-          ? 'reopened'
-          : currentRun?.approval_status || 'pending_review';
-
-      const { data: updatedRun, error: runErr } = await client
-        .from('processing_runs')
-        .update({
-          approval_status: nextApproval,
-          counts_json: payload.runSummaryPatch.countsJson,
-          reportable_taxable_paise: payload.runSummaryPatch.reportablePaise.taxable,
-          reportable_igst_paise: payload.runSummaryPatch.reportablePaise.igst,
-          reportable_cgst_paise: payload.runSummaryPatch.reportablePaise.cgst,
-          reportable_sgst_paise: payload.runSummaryPatch.reportablePaise.sgst,
-          reportable_utgst_paise: payload.runSummaryPatch.reportablePaise.utgst,
-          reportable_cess_paise: payload.runSummaryPatch.reportablePaise.cess,
-          reportable_total_tax_paise: payload.runSummaryPatch.reportablePaise.totalTax,
-          reportable_invoice_total_paise: payload.runSummaryPatch.reportablePaise.invoiceTotal,
-          is_reconciled: payload.runSummaryPatch.isReconciled,
-          summaries_json: payload.runSummaryPatch.summariesJson
-        })
-        .eq('business_id', payload.businessId)
-        .eq('id', payload.runId)
-        .select()
-        .single();
-      if (runErr) throw mapDbError(runErr, 'Could not update run summaries.');
-
-      const { data: txs } = await client
-        .from('transactions')
-        .select('*')
-        .eq('business_id', payload.businessId)
-        .eq('run_id', payload.runId)
-        .order('row_index', { ascending: true });
-
-      return { edit: editRecord, run: updatedRun, transactions: txs || [] };
+      const { data, error } = await client.rpc(
+        'save_transaction_edit_and_revalidation_atomic',
+        {
+          p_business_id: payload.businessId,
+          p_run_id: payload.runId,
+          p_transaction_id: payload.transactionId,
+          p_action: payload.action,
+          p_field_name: payload.fieldName,
+          p_before_value: payload.beforeValue,
+          p_after_value: payload.afterValue,
+          p_reason: payload.reason,
+          p_revalidated_result_json: payload.revalidatedResultJson,
+          p_updated_transactions: payload.updatedTransactions || [],
+          p_run_summary_patch: payload.runSummaryPatch
+        }
+      );
+      if (error) throw mapDbError(error, 'Could not save transaction edit and revalidation.');
+      return data;
     },
 
     async listTransactionEdits(ctx, businessId, transactionId) {
@@ -615,57 +471,23 @@ export function createSupabaseFoundationStore() {
 
     async createRerunSnapshot(ctx, payload) {
       const client = db(ctx);
-      const { data: existingRuns } = await client
-        .from('processing_runs')
-        .select('run_number')
-        .eq('upload_id', payload.uploadId)
-        .order('run_number', { ascending: false })
-        .limit(1);
-
-      const nextRunNo = (existingRuns?.[0]?.run_number || 0) + 1;
-      const { data: runRow, error: rErr } = await client
-        .from('processing_runs')
-        .insert({
-          business_id: payload.businessId,
-          upload_id: payload.uploadId,
-          gstin_registration_id: payload.gstinRegistrationId || null,
-          period: payload.period,
-          run_number: nextRunNo,
-          engine_version: payload.engineVersion,
-          rules_version: payload.rulesVersion,
-          mapping_template_id: payload.mappingTemplateId || null,
-          mapping_template_version: payload.mappingTemplateVersion,
-          status: 'completed',
-          approval_status: 'pending_review',
-          counts_json: payload.countsJson,
-          reportable_taxable_paise: payload.reportablePaise.taxable,
-          reportable_igst_paise: payload.reportablePaise.igst,
-          reportable_cgst_paise: payload.reportablePaise.cgst,
-          reportable_sgst_paise: payload.reportablePaise.sgst,
-          reportable_utgst_paise: payload.reportablePaise.utgst,
-          reportable_cess_paise: payload.reportablePaise.cess,
-          reportable_total_tax_paise: payload.reportablePaise.totalTax,
-          reportable_invoice_total_paise: payload.reportablePaise.invoiceTotal,
-          is_reconciled: payload.isReconciled,
-          summaries_json: payload.summariesJson,
-          started_by: ctx.user.id
-        })
-        .select()
-        .single();
-      if (rErr) throw mapDbError(rErr, 'Could not create rerun record.');
-
-      const rows = payload.transactions.map((t) => ({
-        ...t,
-        run_id: runRow.id,
-        upload_id: payload.uploadId
-      }));
-      const { data: txRows, error: tErr } = await client
-        .from('transactions')
-        .insert(rows)
-        .select();
-      if (tErr) throw mapDbError(tErr, 'Could not save rerun transactions.');
-
-      return { run: runRow, transactions: txRows || [] };
+      const { data, error } = await client.rpc('create_rerun_snapshot_atomic', {
+        p_business_id: payload.businessId,
+        p_upload_id: payload.uploadId,
+        p_gstin_registration_id: payload.gstinRegistrationId || null,
+        p_period: payload.period,
+        p_engine_version: payload.engineVersion,
+        p_rules_version: payload.rulesVersion,
+        p_mapping_template_id: payload.mappingTemplateId || null,
+        p_mapping_template_version: payload.mappingTemplateVersion || 1,
+        p_counts_json: payload.countsJson,
+        p_reportable_paise: payload.reportablePaise,
+        p_is_reconciled: Boolean(payload.isReconciled),
+        p_summaries_json: payload.summariesJson,
+        p_transactions: payload.transactions || []
+      });
+      if (error) throw mapDbError(error, 'Could not create rerun snapshot.');
+      return data;
     },
 
     async recordExport(ctx, payload) {
