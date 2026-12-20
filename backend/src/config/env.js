@@ -193,15 +193,37 @@ export function validateEnv(rawEnv = process.env) {
     }
   }
 
+  const vercelHosts =
+    rawEnv.VERCEL === '1' || rawEnv.VERCEL === 'true'
+      ? [
+          rawEnv.VERCEL_PROJECT_PRODUCTION_URL,
+          rawEnv.VERCEL_BRANCH_URL,
+          rawEnv.VERCEL_URL
+        ]
+          .map((h) => String(h || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''))
+          .filter((h) => /^[a-zA-Z0-9.-]+$/.test(h))
+      : [];
+
+  const vercelOrigins = [...new Set(vercelHosts)].map((h) => `https://${h}`);
+
   const rawCorsOrigins =
-    d.NODE_ENV === 'development' && rawEnv.CORS_ORIGIN === undefined
-      ? 'http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174'
-      : d.CORS_ORIGIN;
+    rawEnv.CORS_ORIGIN !== undefined
+      ? d.CORS_ORIGIN
+      : vercelOrigins.length > 0
+        ? vercelOrigins.join(',')
+        : d.NODE_ENV === 'development'
+          ? 'http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174'
+          : d.CORS_ORIGIN;
 
   const corsOrigins = rawCorsOrigins
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const resolvedPublicAppUrl =
+    rawEnv.PUBLIC_APP_URL !== undefined
+      ? d.PUBLIC_APP_URL.replace(/\/+$/, '')
+      : vercelOrigins[0] || d.PUBLIC_APP_URL.replace(/\/+$/, '');
 
   const trustProxy =
     d.TRUST_PROXY === 'true'
@@ -218,7 +240,7 @@ export function validateEnv(rawEnv = process.env) {
     logLevel: d.LOG_LEVEL || defaultLogLevel,
     corsOrigin: rawCorsOrigins,
     corsOrigins,
-    publicAppUrl: d.PUBLIC_APP_URL.replace(/\/+$/, ''),
+    publicAppUrl: resolvedPublicAppUrl,
     maxUploadSizeMb: d.MAX_UPLOAD_SIZE_MB,
     supabaseUrl: d.SUPABASE_URL,
     supabaseAnonKey: d.SUPABASE_ANON_KEY,

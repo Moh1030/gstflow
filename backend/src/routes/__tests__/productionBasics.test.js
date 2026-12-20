@@ -16,6 +16,19 @@ describe('Task 1.5: Production basics (env validation, helmet, pino observabilit
     expect(dev.publicAppUrl).toBe('https://app.gstflow.example');
     expect(dev.corsOrigins).toContain('http://localhost:5174');
 
+    const onVercel = validateEnv({
+      NODE_ENV: 'production',
+      ALLOW_STATELESS_PRODUCTION: 'true',
+      VERCEL: '1',
+      VERCEL_URL: 'gstflow-preview-123.vercel.app',
+      VERCEL_PROJECT_PRODUCTION_URL: 'gstflow.vercel.app'
+    });
+    expect(onVercel.corsOrigins).toEqual([
+      'https://gstflow.vercel.app',
+      'https://gstflow-preview-123.vercel.app'
+    ]);
+    expect(onVercel.publicAppUrl).toBe('https://gstflow.vercel.app');
+
     expect(() => validateEnv({ NODE_ENV: 'development', PORT: 'not-a-port' })).toThrow(
       /Invalid GSTFlow environment configuration.*PORT/
     );
