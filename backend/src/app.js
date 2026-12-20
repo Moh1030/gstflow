@@ -32,21 +32,46 @@ export function createApp(options = {}) {
       'SECURITY_MISCONFIGURATION: Custom verifyToken override is forbidden when NODE_ENV=production.'
     );
   }
-  const corsOrigin = options.corsOrigin || env.corsOrigin;
+  const rawCors = options.corsOrigin || env.corsOrigins || env.corsOrigin || 'http://localhost:5173';
+  const corsAllowlist = Array.isArray(rawCors)
+    ? rawCors
+    : String(rawCors)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
   const logger = options.logger || createLogger({ level: env.logLevel });
 
   app.set('trust proxy', options.trustProxy ?? env.trustProxy ?? false);
   app.locals.logger = logger;
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' }
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'none'"]
+        }
+      },
+      referrerPolicy: { policy: 'no-referrer' },
+      crossOriginResourcePolicy: { policy: 'same-origin' }
     })
   );
   app.use(requestObservabilityMiddleware({ logger }));
 
   app.use(
     cors({
-      origin: corsOrigin,
+      origin(requestOrigin, callback) {
+        if (!requestOrigin) return callback(null, true);
+        if (corsAllowlist.includes(requestOrigin)) {
+          return callback(null, true);
+        }
+        const err = new Error('Origin not allowed by CORS policy.');
+        err.status = 403;
+        err.code = 'CORS_ORIGIN_FORBIDDEN';
+        return callback(err, false);
+      },
       credentials: false,
       exposedHeaders: [
         'X-Request-Id',
@@ -116,6 +141,15 @@ export function createApp(options = {}) {
   );
 
   app.use((err, req, res, _next) => {
+    if (err?.code === 'CORS_ORIGIN_FORBIDDEN') {
+      return res.status(403).json({
+        ok: false,
+        error: {
+          code: 'CORS_ORIGIN_FORBIDDEN',
+          message: 'Cross-origin request denied by allowlist.'
+        }
+      });
+    }
     if (err?.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({
         ok: false,

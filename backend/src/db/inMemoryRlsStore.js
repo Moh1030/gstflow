@@ -11,6 +11,12 @@ import {
   verifyAuditChainRows
 } from '../services/audit/auditChainService.js';
 import { verifySharePasscode } from '../services/share/shareLinkService.js';
+import {
+  encryptTransactionRowPii,
+  decryptTransactionRowPii,
+  computeBlindIndexHash,
+  resolvePiiCryptoConfig
+} from '../services/crypto/piiEncryptionService.js';
 
 function createStoreError(status, code, message) {
   const err = new Error(message);
@@ -135,6 +141,13 @@ export function createInMemoryRlsStore() {
   return {
     // Expose helper for tests to verify storage object isolation
     _storageObjects: storageObjects,
+
+    // Test-only helper to inspect stored transaction rows at rest (before decryption)
+    _getRawTransactionsForTest(runId) {
+      return Array.from(transactions.values())
+        .filter((t) => t.run_id === runId)
+        .sort((a, b) => a.row_index - b.row_index);
+    },
 
     // Test-only helper to simulate unauthorized raw DB tampering on an audit row
     _tamperAuditRowForTest(auditRowId, patch) {
@@ -578,8 +591,9 @@ export function createInMemoryRlsStore() {
         }
 
         const txId = crypto.randomUUID();
+        const encryptedTx = encryptTransactionRowPii(txRow);
         const stored = {
-          ...txRow,
+          ...encryptedTx,
           id: txId,
           run_id: runId,
           upload_id: uploadId,
@@ -640,7 +654,8 @@ export function createInMemoryRlsStore() {
       const upload = uploads.get(run.upload_id) || null;
       const runTxs = Array.from(transactions.values())
         .filter((t) => t.run_id === runId && t.business_id === businessId)
-        .sort((a, b) => a.row_index - b.row_index);
+        .sort((a, b) => a.row_index - b.row_index)
+        .map((t) => decryptTransactionRowPii(t));
 
       return {
         upload: upload ? { ...upload } : null,
@@ -651,6 +666,24 @@ export function createInMemoryRlsStore() {
         },
         transactions: runTxs
       };
+    },
+
+    async findTransactionsByBuyerGstin(ctx, businessId, runId, buyerGstinQuery) {
+      requireMember(ctx, businessId);
+      const normalized = String(buyerGstinQuery || '').trim().toUpperCase();
+      const cryptoCfg = resolvePiiCryptoConfig();
+      const targetHash = computeBlindIndexHash(normalized, cryptoCfg);
+
+      return Array.from(transactions.values())
+        .filter((t) => {
+          if (t.business_id !== businessId || t.run_id !== runId) return false;
+          if (targetHash && t.buyer_gstin_hash) {
+            return t.buyer_gstin_hash === targetHash;
+          }
+          return String(t.buyer_gstin || '').toUpperCase() === normalized;
+        })
+        .sort((a, b) => a.row_index - b.row_index)
+        .map((t) => decryptTransactionRowPii(t, cryptoCfg));
     },
 
     async saveTransactionEditAndRevalidation(ctx, payload) {
@@ -693,7 +726,7 @@ export function createInMemoryRlsStore() {
         const orig = transactions.get(item.id);
         if (!orig) continue;
         // source_row_json and computed_result_json remain strictly immutable
-        const updated = {
+        const updated = encryptTransactionRowPii({
           ...orig,
           invoice_date: item.effectiveRow.invoice_date,
           transaction_type: item.effectiveRow.transaction_type,
@@ -719,9 +752,9 @@ export function createInMemoryRlsStore() {
             id: orig.id,
             isEdited: item.isEdited
           }
-        };
+        });
         transactions.set(orig.id, updated);
-        updatedTxs.push(updated);
+        updatedTxs.push(decryptTransactionRowPii(updated));
       }
 
       const nextApproval =
@@ -974,9 +1007,10 @@ export function createInMemoryRlsStore() {
 
       const storedTxs = payload.transactions.map((t) => {
         const id = crypto.randomUUID();
-        const row = { ...t, id, run_id: runId, upload_id: payload.uploadId, created_at: now };
+        const encryptedTx = encryptTransactionRowPii(t);
+        const row = { ...encryptedTx, id, run_id: runId, upload_id: payload.uploadId, created_at: now };
         transactions.set(id, row);
-        return row;
+        return decryptTransactionRowPii(row);
       });
 
       return { run: { ...runRow }, transactions: storedTxs };
@@ -1304,7 +1338,8 @@ export function createInMemoryRlsStore() {
       );
       const runTransactions = Array.from(transactions.values())
         .filter((t) => t.run_id === run.id)
-        .sort((a, b) => a.row_index - b.row_index);
+        .sort((a, b) => a.row_index - b.row_index)
+        .map((t) => decryptTransactionRowPii(t));
       const rulesVersionRecord = rulesVersions.get(run.rules_version) || null;
 
       appendChainedAuditRow({

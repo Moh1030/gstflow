@@ -3,6 +3,30 @@ import pino from 'pino';
 
 const SAFE_REQUEST_ID_REGEX = /^[A-Za-z0-9._-]{1,64}$/;
 const GSTIN_PATTERN = /\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/gi;
+const SENSITIVE_FIELD_KEYS = new Set([
+  'authorization',
+  'cookie',
+  'token',
+  'accesstoken',
+  'sharetoken',
+  'tokenhash',
+  'passcode',
+  'passcodehash',
+  'password',
+  'csvtext',
+  'buyername',
+  'buyer_name',
+  'buyergstin',
+  'buyer_gstin',
+  'sellergstin',
+  'seller_gstin',
+  'gstin',
+  'supabaseanonkey',
+  'supabaseservicerolekey',
+  'piiencryptionkey',
+  'piisearchhmackey',
+  'exportsigningprivatekey'
+]);
 
 /**
  * Strips query parameters, share tokens, and any 15-character GSTINs from URL paths
@@ -16,6 +40,34 @@ export function sanitizePathForLog(rawUrl) {
 }
 
 /**
+ * Recursively scrubs PII fields, bearer/share tokens, and 15-char GSTIN patterns from log objects.
+ */
+export function sanitizeLogValue(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (depth > 5) return '[MAX_DEPTH]';
+  if (typeof value === 'string') {
+    return value
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .replace(GSTIN_PATTERN, '[REDACTED_GSTIN]');
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeLogValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_FIELD_KEYS.has(String(k).toLowerCase())) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = sanitizeLogValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
  * Creates a pino logger configured to redact tokens, credentials, buyer PII, and GSTINs.
  */
 export function createLogger({ level = 'info', destination } = {}) {
@@ -23,6 +75,11 @@ export function createLogger({ level = 'info', destination } = {}) {
     {
       name: 'gstflow-backend',
       level,
+      formatters: {
+        log(object) {
+          return sanitizeLogValue(object);
+        }
+      },
       redact: {
         paths: [
           'req.headers.authorization',
@@ -34,9 +91,12 @@ export function createLogger({ level = 'info', destination } = {}) {
           '*.accessToken',
           '*.shareToken',
           '*.tokenHash',
+          '*.passcode',
           '*.csvText',
           '*.buyerName',
+          '*.buyer_name',
           '*.buyerGstin',
+          '*.buyer_gstin',
           '*.gstin',
           '*.sellerGstin',
           '*.email',

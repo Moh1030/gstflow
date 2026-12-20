@@ -143,5 +143,6 @@ node backend/src/examples/demo-stage9.js
 - [Accounting Export Format Specifications (Tally / Zoho / Busy)](docs/export-formats.md)
 - [Bilingual GST Glossary Review Sheet](docs/gst-glossary-review.md)
 - [Production Deployment & Retention Scheduling](docs/deployment.md)
+- [PII Encryption & Migration Guide](docs/pii-encryption-migration.md)
 - [OpenAPI 3.0 Specification](docs/openapi.yaml)
 - [Database Migrations & RLS Guide](database/README.md)

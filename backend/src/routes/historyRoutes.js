@@ -8,6 +8,7 @@ import {
   uuidParamSchema,
   runParamsSchema,
   compareVersionsQuerySchema,
+  buyerGstinSearchQuerySchema,
   versionedUploadBodySchema
 } from '../validation/schemas.js';
 import { ingestVersionedUpload } from '../services/history/uploadIngestionService.js';
@@ -188,6 +189,37 @@ export function createHistoryRouter({ store, writeLimiter }) {
           });
         }
         return res.json({ ok: true, ...bundle });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.get(
+    '/businesses/:businessId/runs/:runId/search',
+    validateParams(runParamsSchema),
+    validateQuery(buyerGstinSearchQuerySchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership) {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have access to this business.'
+            }
+          });
+        }
+        req.securityGuards?.assertMfaForRole(req.user, membership.role);
+        const matches = await store.findTransactionsByBuyerGstin(
+          ctx,
+          req.params.businessId,
+          req.params.runId,
+          req.query.buyerGstin
+        );
+        return res.json({ ok: true, transactions: matches });
       } catch (err) {
         return handleRouteError(res, err);
       }

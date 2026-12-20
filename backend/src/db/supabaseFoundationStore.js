@@ -9,6 +9,12 @@ import {
   isPlatformAdmin
 } from '../services/templates/mappingTemplateService.js';
 import { verifySharePasscode } from '../services/share/shareLinkService.js';
+import {
+  encryptTransactionRowPii,
+  decryptTransactionRowPii,
+  computeBlindIndexHash,
+  resolvePiiCryptoConfig
+} from '../services/crypto/piiEncryptionService.js';
 
 function createStoreError(status, code, message) {
   const err = new Error(message);
@@ -370,6 +376,10 @@ export function createSupabaseFoundationStore(options = {}) {
 
     async persistUploadAndRun(ctx, payload) {
       const client = db(ctx);
+      const cryptoCfg = resolvePiiCryptoConfig();
+      const preparedTxs = (payload.transactions || []).map((tx) =>
+        encryptTransactionRowPii(tx, cryptoCfg)
+      );
       const { data, error } = await client.rpc('persist_upload_and_run_atomic', {
         p_business_id: payload.businessId,
         p_gstin_registration_id: payload.gstinRegistrationId || null,
@@ -387,9 +397,38 @@ export function createSupabaseFoundationStore(options = {}) {
         p_reportable_paise: payload.reportablePaise,
         p_is_reconciled: Boolean(payload.isReconciled),
         p_summaries_json: payload.summariesJson,
-        p_transactions: payload.transactions || []
+        p_transactions: preparedTxs
       });
       if (error) throw mapDbError(error, 'Could not save upload, run, and transactions.');
+      if (data?.run?.id && preparedTxs.length > 0 && (cryptoCfg.enabled || preparedTxs[0]?.buyer_gstin_hash)) {
+        const { data: savedRows } = await client
+          .from('transactions')
+          .select('id, row_index')
+          .eq('business_id', payload.businessId)
+          .eq('run_id', data.run.id);
+        const byIdx = new Map(preparedTxs.map((t) => [t.row_index, t]));
+        const piiItems = (savedRows || [])
+          .map((r) => {
+            const src = byIdx.get(r.row_index);
+            return src
+              ? {
+                  id: r.id,
+                  buyer_name_enc: src.buyer_name_enc || null,
+                  buyer_gstin_enc: src.buyer_gstin_enc || null,
+                  buyer_gstin_hash: src.buyer_gstin_hash || null,
+                  buyer_name_hash: src.buyer_name_hash || null,
+                  pii_key_version: src.pii_key_version || null
+                }
+              : null;
+          })
+          .filter(Boolean);
+        if (piiItems.length > 0) {
+          await client.rpc('upsert_transactions_pii_columns', {
+            p_business_id: payload.businessId,
+            p_items: piiItems
+          });
+        }
+      }
       return data;
     },
 
@@ -436,6 +475,7 @@ export function createSupabaseFoundationStore(options = {}) {
         .order('row_index', { ascending: true });
       if (tErr) throw mapDbError(tErr, 'Could not load run transactions.');
 
+      const cryptoCfg = resolvePiiCryptoConfig();
       const upload = run.uploads || null;
       const { uploads: _ignored, ...runFields } = run;
       return {
@@ -445,8 +485,32 @@ export function createSupabaseFoundationStore(options = {}) {
           upload_version: upload?.version ?? null,
           file_name: upload?.file_name ?? null
         },
-        transactions: txs || []
+        transactions: (txs || []).map((t) => decryptTransactionRowPii(t, cryptoCfg))
       };
+    },
+
+    async findTransactionsByBuyerGstin(ctx, businessId, runId, buyerGstinQuery) {
+      const client = db(ctx);
+      const normalized = String(buyerGstinQuery || '').trim().toUpperCase();
+      const cryptoCfg = resolvePiiCryptoConfig();
+      const targetHash = computeBlindIndexHash(normalized, cryptoCfg);
+
+      let query = client
+        .from('transactions')
+        .select('*')
+        .eq('business_id', businessId)
+        .eq('run_id', runId)
+        .order('row_index', { ascending: true });
+
+      if (targetHash) {
+        query = query.or(`buyer_gstin_hash.eq.${targetHash},buyer_gstin.eq.${normalized}`);
+      } else {
+        query = query.eq('buyer_gstin', normalized);
+      }
+
+      const { data, error } = await query;
+      if (error) throw mapDbError(error, 'Could not search transactions by buyer GSTIN.');
+      return (data || []).map((t) => decryptTransactionRowPii(t, cryptoCfg));
     },
 
     async saveTransactionEditAndRevalidation(ctx, payload) {
@@ -468,6 +532,10 @@ export function createSupabaseFoundationStore(options = {}) {
         }
       );
       if (error) throw mapDbError(error, 'Could not save transaction edit and revalidation.');
+      const cryptoCfg = resolvePiiCryptoConfig();
+      if (data && Array.isArray(data.transactions)) {
+        data.transactions = data.transactions.map((t) => decryptTransactionRowPii(t, cryptoCfg));
+      }
       return data;
     },
 
@@ -1035,7 +1103,7 @@ export function createSupabaseFoundationStore(options = {}) {
           upload_version: upload?.version ?? null,
           file_name: upload?.file_name ?? null
         },
-        transactions: snapshot.transactions || [],
+        transactions: (snapshot.transactions || []).map((t) => decryptTransactionRowPii(t)),
         rulesVersionRecord: snapshot.rulesVersionRecord || null
       };
     },

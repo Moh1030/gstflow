@@ -158,6 +158,12 @@ export const compareVersionsQuerySchema = z
   })
   .strict();
 
+export const buyerGstinSearchQuerySchema = z
+  .object({
+    buyerGstin: z.string().trim().min(15, 'GSTIN must be 15 characters.').max(15)
+  })
+  .strict();
+
 export const anomalyOverridesSchema = z
   .object({
     largeInvoiceAbsoluteInr: z.coerce.number().positive().optional(),

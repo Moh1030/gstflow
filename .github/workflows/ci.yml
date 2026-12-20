@@ -33,3 +33,32 @@ jobs:
 
       - name: Build frontend bundle
         run: npm run build
+
+  security-audit:
+    name: Dependency Audit & Secret Scanning
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fail on critical production vulnerabilities (report high/moderate)
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev || true
+
+      - name: Secret scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

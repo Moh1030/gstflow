@@ -56,7 +56,11 @@ const envSchema = z
     ENFORCE_MFA_AND_REAUTH: z.enum(['true', 'false']).optional(),
     REAUTH_MAX_AGE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     AUTH_LOCKOUT_MAX_FAILURES: z.coerce.number().int().min(3).max(50).default(10),
-    AUTH_LOCKOUT_WINDOW_SECONDS: z.coerce.number().int().min(30).max(3600).default(900)
+    AUTH_LOCKOUT_WINDOW_SECONDS: z.coerce.number().int().min(30).max(3600).default(900),
+    PII_ENCRYPTION_KEY_ID: z.string().optional().default('pii-v1').transform((v) => String(v || 'pii-v1').trim()),
+    PII_ENCRYPTION_KEY: z.string().optional().default('').transform((v) => String(v || '').trim()),
+    PII_ENCRYPTION_KEYS: z.string().optional().default('').transform((v) => String(v || '').trim()),
+    PII_SEARCH_HMAC_KEY: z.string().optional().default('').transform((v) => String(v || '').trim())
   })
   .superRefine((val, ctx) => {
     const anySupabase = Boolean(
@@ -137,6 +141,7 @@ export function validateEnv(rawEnv = process.env) {
   if (input.REAUTH_MAX_AGE_SECONDS === '') delete input.REAUTH_MAX_AGE_SECONDS;
   if (input.AUTH_LOCKOUT_MAX_FAILURES === '') delete input.AUTH_LOCKOUT_MAX_FAILURES;
   if (input.AUTH_LOCKOUT_WINDOW_SECONDS === '') delete input.AUTH_LOCKOUT_WINDOW_SECONDS;
+  if (input.PII_ENCRYPTION_KEY_ID === '') delete input.PII_ENCRYPTION_KEY_ID;
 
   const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
@@ -170,6 +175,28 @@ export function validateEnv(rawEnv = process.env) {
     }
   }
 
+  let piiEncryptionKeys = {};
+  if (d.PII_ENCRYPTION_KEYS) {
+    try {
+      const parsedPiiKeys = JSON.parse(d.PII_ENCRYPTION_KEYS);
+      if (parsedPiiKeys && typeof parsedPiiKeys === 'object' && !Array.isArray(parsedPiiKeys)) {
+        piiEncryptionKeys = parsedPiiKeys;
+      } else {
+        throw new Error('must be a JSON object mapping keyVersion to key');
+      }
+    } catch (e) {
+      const err = new Error(
+        `Invalid GSTFlow environment configuration: PII_ENCRYPTION_KEYS: ${e.message}`
+      );
+      err.code = 'INVALID_ENV_CONFIG';
+      throw err;
+    }
+  }
+
+  const corsOrigins = d.CORS_ORIGIN.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const trustProxy =
     d.TRUST_PROXY === 'true'
       ? true
@@ -184,6 +211,7 @@ export function validateEnv(rawEnv = process.env) {
     nodeEnv: d.NODE_ENV,
     logLevel: d.LOG_LEVEL || defaultLogLevel,
     corsOrigin: d.CORS_ORIGIN,
+    corsOrigins,
     publicAppUrl: d.PUBLIC_APP_URL.replace(/\/+$/, ''),
     maxUploadSizeMb: d.MAX_UPLOAD_SIZE_MB,
     supabaseUrl: d.SUPABASE_URL,
@@ -198,6 +226,10 @@ export function validateEnv(rawEnv = process.env) {
     exportSigningKeyId: d.EXPORT_SIGNING_KEY_ID,
     exportSigningPrivateKey: d.EXPORT_SIGNING_PRIVATE_KEY,
     exportSigningPublicKeys,
+    piiEncryptionKeyId: d.PII_ENCRYPTION_KEY_ID,
+    piiEncryptionKey: d.PII_ENCRYPTION_KEY,
+    piiEncryptionKeys,
+    piiSearchHmacKey: d.PII_SEARCH_HMAC_KEY,
     adminUserIds: d.ADMIN_USER_IDS.split(',')
       .map((s) => s.trim())
       .filter(Boolean)

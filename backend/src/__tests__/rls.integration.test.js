@@ -90,6 +90,13 @@ describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
     expect(sqlAll).toMatch(/CREATE TABLE IF NOT EXISTS public\.user_sessions/i);
     expect(sqlAll).toMatch(/CREATE TABLE IF NOT EXISTS public\.user_session_revocations/i);
   });
+
+  it('defines AES-256-GCM PII columns & blind-index columns in migration 016', () => {
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS buyer_name_enc/i);
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS buyer_gstin_enc/i);
+    expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS buyer_gstin_hash/i);
+    expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.upsert_transactions_pii_columns/i);
+  });
 });
 
 const hasLiveSupabase = Boolean(
