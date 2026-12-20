@@ -100,8 +100,26 @@ npm test
 
 Latest verified test suite results:
 - `@gstflow/gst-engine`: **32 passed** across 5 test files
-- `@gstflow/backend`: **49 passed, 1 skipped** across 14 test files (`rls.integration.test.js` skips its live PostgreSQL block when `SUPABASE_URL`/keys are not configured)
-- `@gstflow/frontend`: **4 passed** across 2 test files
+- `@gstflow/backend`: **52 passed, 1 skipped** across 15 test files (`rls.integration.test.js` skips its live PostgreSQL block when `SUPABASE_URL`/keys are not configured)
+- `@gstflow/frontend`: **7 passed** across 3 test files
+
+### Running Live RLS Integration Tests Locally (`supabase start`)
+To run the live PostgreSQL RLS, `audit_log` immutability, storage prefix, and atomic RPC rollback tests against a real local Supabase stack:
+1. Start local Supabase and push all migrations (`001`–`011`):
+   ```bash
+   npx supabase start
+   npx supabase db reset
+   ```
+2. Copy the printed `API URL`, `anon key`, and `service_role key` into `.env`:
+   ```env
+   SUPABASE_URL=http://127.0.0.1:54321
+   SUPABASE_ANON_KEY=<local-anon-key>
+   SUPABASE_SERVICE_ROLE_KEY=<local-service-role-key>
+   ```
+3. Run the live integration suite:
+   ```bash
+   npm test
+   ```
 
 Runnable stage demos (using anonymized `SAMPLE` fixtures):
 ```bash
