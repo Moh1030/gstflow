@@ -5,6 +5,10 @@ import {
   uuidParamSchema,
   runParamsSchema,
   exportParamsSchema,
+  periodParamsSchema,
+  periodCloseBodySchema,
+  periodReopenBodySchema,
+  runReopenBodySchema,
   createRulesVersionSchema,
   rerunBodySchema
 } from '../validation/schemas.js';
@@ -99,6 +103,160 @@ export function createApprovalRouter({ store, writeLimiter }) {
         });
 
         return res.json({ ok: true, run: updated });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/businesses/:businessId/runs/:runId/reopen',
+    writeLimiter,
+    validateParams(runParamsSchema),
+    validateBody(runReopenBodySchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership || membership.role !== 'owner') {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Only business owners can reopen a Reviewed run.'
+            }
+          });
+        }
+
+        const updated = await store.reopenRun(ctx, req.params.businessId, req.params.runId);
+        if (!updated) {
+          return res.status(404).json({
+            ok: false,
+            error: { code: 'RUN_NOT_FOUND', message: 'Processing run not found.' }
+          });
+        }
+
+        await recordAuditEvent(store, ctx, {
+          businessId: req.params.businessId,
+          actorRole: membership.role,
+          action: 'run.reopened',
+          entityType: 'processing_run',
+          entityId: updated.id,
+          metadata: {
+            period: updated.period,
+            reason: req.body.reason
+          }
+        });
+
+        return res.json({ ok: true, run: updated });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.get(
+    '/businesses/:businessId/periods/locks',
+    validateParams(uuidParamSchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership) {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have access to this business.'
+            }
+          });
+        }
+        const locks = await store.listPeriodLocks(ctx, req.params.businessId);
+        return res.json({ ok: true, locks });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/businesses/:businessId/periods/:period/close',
+    writeLimiter,
+    validateParams(periodParamsSchema),
+    validateBody(periodCloseBodySchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership || membership.role !== 'owner') {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Only business owners can close a GST period.'
+            }
+          });
+        }
+
+        const lock = await store.closePeriod(ctx, req.params.businessId, req.params.period, {
+          reason: req.body?.reason || ''
+        });
+
+        await recordAuditEvent(store, ctx, {
+          businessId: req.params.businessId,
+          actorRole: membership.role,
+          action: 'period.closed',
+          entityType: 'period_lock',
+          entityId: req.params.period,
+          metadata: {
+            period: req.params.period,
+            reason: lock.reason
+          }
+        });
+
+        return res.json({ ok: true, lock });
+      } catch (err) {
+        return handleRouteError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/businesses/:businessId/periods/:period/reopen',
+    writeLimiter,
+    validateParams(periodParamsSchema),
+    validateBody(periodReopenBodySchema),
+    async (req, res) => {
+      const ctx = { user: req.user, accessToken: req.accessToken };
+      try {
+        const membership = await store.getMembership(ctx, req.params.businessId);
+        if (!membership || membership.role !== 'owner') {
+          return res.status(403).json({
+            ok: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Only business owners can reopen a closed GST period.'
+            }
+          });
+        }
+
+        const lock = await store.reopenPeriod(ctx, req.params.businessId, req.params.period, {
+          reason: req.body.reason
+        });
+
+        await recordAuditEvent(store, ctx, {
+          businessId: req.params.businessId,
+          actorRole: membership.role,
+          action: 'period.reopened',
+          entityType: 'period_lock',
+          entityId: req.params.period,
+          metadata: {
+            period: req.params.period,
+            reason: lock.reason
+          }
+        });
+
+        return res.json({ ok: true, lock });
       } catch (err) {
         return handleRouteError(res, err);
       }

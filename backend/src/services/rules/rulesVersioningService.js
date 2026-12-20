@@ -91,6 +91,18 @@ export async function rerunProcessingRunWithPinnedRules(
     throw err;
   }
 
+  if (typeof store.getPeriodLock === 'function') {
+    const lock = await store.getPeriodLock(ctx, businessId, bundle.run.period);
+    if (lock?.status === 'closed') {
+      const err = new Error(
+        `Period ${bundle.run.period} is closed. Reopen the period before re-running processing.`
+      );
+      err.status = 409;
+      err.code = 'PERIOD_LOCKED';
+      throw err;
+    }
+  }
+
   const targetRulesVersionId = rulesVersionOverride || bundle.run.rules_version;
   const dbRule = await store.getRulesVersion(ctx, targetRulesVersionId);
   if (!dbRule) {

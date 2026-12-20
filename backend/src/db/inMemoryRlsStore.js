@@ -39,6 +39,7 @@ export function createInMemoryRlsStore() {
     buildDefaultSystemTemplates().map((t) => [t.id, { ...t, created_at: new Date().toISOString() }])
   );
   const shareLinks = new Map();
+  const periodLocks = new Map(); // key: `${businessId}:${period}`
   const retentionSettings = new Map();
   const purgedStorageKeys = new Set();
   const reminderCalendar = new Map(); // Empty by default (admin-editable; never hardcoded!)
@@ -89,6 +90,18 @@ export function createInMemoryRlsStore() {
   function extractBusinessPrefix(storagePath) {
     const firstSlash = String(storagePath || '').indexOf('/');
     return firstSlash > 0 ? storagePath.slice(0, firstSlash) : '';
+  }
+
+  function assertPeriodNotClosed(businessId, period) {
+    if (!businessId || !period) return;
+    const lock = periodLocks.get(`${businessId}:${period}`);
+    if (lock?.status === 'closed') {
+      throw createStoreError(
+        409,
+        'PERIOD_LOCKED',
+        `Period ${period} is closed for this business. Reopen the period before uploading or editing.`
+      );
+    }
   }
 
   function appendChainedAuditRow(entry) {
@@ -423,6 +436,7 @@ export function createInMemoryRlsStore() {
 
     async persistUploadAndRun(ctx, payload) {
       requireRole(ctx, payload.businessId, ['owner', 'staff']);
+      assertPeriodNotClosed(payload.businessId, payload.period);
       const gstinKey = payload.gstinRegistrationId || null;
 
       // Mirror uq_uploads_no_duplicate_hash
@@ -642,6 +656,7 @@ export function createInMemoryRlsStore() {
       if (!run || run.business_id !== payload.businessId) {
         throw createStoreError(404, 'RUN_NOT_FOUND', 'Processing run not found.');
       }
+      assertPeriodNotClosed(payload.businessId, run.period);
 
       const now = new Date().toISOString();
 
@@ -783,6 +798,121 @@ export function createInMemoryRlsStore() {
       return { ...row };
     },
 
+    async updateRulesVersion() {
+      throw createStoreError(
+        403,
+        'RULES_IMMUTABLE',
+        'rules_versions are strictly immutable; UPDATE and DELETE are forbidden.'
+      );
+    },
+
+    async deleteRulesVersion() {
+      throw createStoreError(
+        403,
+        'RULES_IMMUTABLE',
+        'rules_versions are strictly immutable; UPDATE and DELETE are forbidden.'
+      );
+    },
+
+    async updateTransactionImmutableFieldsForTest(ctx, businessId, transactionId) {
+      requireRole(ctx, businessId, ['owner']);
+      const tx = transactions.get(transactionId);
+      if (!tx || tx.business_id !== businessId) return null;
+      throw createStoreError(
+        403,
+        'SOURCE_IMMUTABLE',
+        'transactions.source_row_json and computed_result_json are immutable.'
+      );
+    },
+
+    async updateReviewedRunSummaryForTest(ctx, businessId, runId) {
+      requireRole(ctx, businessId, ['owner']);
+      const run = processingRuns.get(runId);
+      if (!run || run.business_id !== businessId) return null;
+      if (run.approval_status === 'reviewed') {
+        throw createStoreError(
+          409,
+          'REVIEWED_RUN_LOCKED',
+          'Reviewed processing run summaries are locked until reopened.'
+        );
+      }
+      return { ...run };
+    },
+
+    async reopenRun(ctx, businessId, runId) {
+      requireRole(ctx, businessId, ['owner']);
+      const run = processingRuns.get(runId);
+      if (!run || run.business_id !== businessId) return null;
+      if (run.approval_status !== 'reviewed') {
+        throw createStoreError(
+          409,
+          'INVALID_STATE',
+          'Only a Reviewed processing run can be reopened.'
+        );
+      }
+      const updated = {
+        ...run,
+        approval_status: 'reopened'
+      };
+      processingRuns.set(runId, updated);
+      return { ...updated };
+    },
+
+    async listPeriodLocks(ctx, businessId) {
+      requireMember(ctx, businessId);
+      return Array.from(periodLocks.values())
+        .filter((l) => l.business_id === businessId)
+        .sort((a, b) => String(b.period).localeCompare(String(a.period)))
+        .map((l) => ({ ...l }));
+    },
+
+    async getPeriodLock(ctx, businessId, period) {
+      requireMember(ctx, businessId);
+      const lock = periodLocks.get(`${businessId}:${period}`);
+      return lock ? { ...lock } : null;
+    },
+
+    async closePeriod(ctx, businessId, period, { reason = '' } = {}) {
+      requireRole(ctx, businessId, ['owner']);
+      const key = `${businessId}:${period}`;
+      const existing = periodLocks.get(key);
+      const now = new Date().toISOString();
+      const row = {
+        id: existing?.id || crypto.randomUUID(),
+        business_id: businessId,
+        period,
+        status: 'closed',
+        closed_by: ctx.user.id,
+        closed_at: now,
+        reopened_by: existing?.reopened_by || null,
+        reopened_at: existing?.reopened_at || null,
+        reason: String(reason || '').trim(),
+        updated_at: now
+      };
+      periodLocks.set(key, row);
+      return { ...row };
+    },
+
+    async reopenPeriod(ctx, businessId, period, { reason }) {
+      requireRole(ctx, businessId, ['owner']);
+      const key = `${businessId}:${period}`;
+      const existing = periodLocks.get(key);
+      if (!existing || existing.status !== 'closed') {
+        throw createStoreError(409, 'PERIOD_NOT_CLOSED', `Period ${period} is not currently closed.`);
+      }
+      const now = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status: 'reopened',
+        reopened_by: ctx.user.id,
+        reopened_at: now,
+        reason: String(reason || '').trim(),
+        updated_at: now
+      };
+      periodLocks.set(key, updated);
+      return { ...updated };
+    },
+
     async markRunReviewed(ctx, businessId, runId) {
       requireRole(ctx, businessId, ['owner']);
       const run = processingRuns.get(runId);
@@ -799,6 +929,7 @@ export function createInMemoryRlsStore() {
 
     async createRerunSnapshot(ctx, payload) {
       requireRole(ctx, payload.businessId, ['owner', 'staff']);
+      assertPeriodNotClosed(payload.businessId, payload.period);
       let maxRunNo = 0;
       for (const r of processingRuns.values()) {
         if (r.upload_id === payload.uploadId && r.run_number > maxRunNo) {

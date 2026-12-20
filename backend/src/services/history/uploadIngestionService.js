@@ -220,8 +220,18 @@ export async function ingestVersionedUpload(
   const periodBuckets = partitionTransactionsByPeriod(fullBatch.transactions, explicitPeriod);
   const periodKeys = Array.from(periodBuckets.keys()).sort();
 
-  // Check duplicate file_hash upfront across all targeted periods before mutating state
+  // Check period locks and duplicate file_hash upfront across all targeted periods before mutating state
   for (const period of periodKeys) {
+    if (typeof store.getPeriodLock === 'function') {
+      const lock = await store.getPeriodLock(ctx, businessId, period);
+      if (lock?.status === 'closed') {
+        throw createServiceError(
+          409,
+          'PERIOD_LOCKED',
+          `Period ${period} is closed for this business. Reopen the period before uploading.`
+        );
+      }
+    }
     const dup = await store.findUploadByHash(ctx, {
       businessId,
       gstinRegistrationId,

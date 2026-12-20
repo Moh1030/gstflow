@@ -35,6 +35,18 @@ export function mapDbError(error, fallbackMessage) {
     }
     return createStoreError(409, 'CONFLICT', 'A matching record already exists.');
   }
+  if (/period .* is closed/i.test(error.message || '')) {
+    return createStoreError(409, 'PERIOD_LOCKED', error.message);
+  }
+  if (/rules_versions are strictly immutable/i.test(error.message || '')) {
+    return createStoreError(403, 'RULES_IMMUTABLE', error.message);
+  }
+  if (/source_row_json and computed_result_json are immutable/i.test(error.message || '')) {
+    return createStoreError(403, 'SOURCE_IMMUTABLE', error.message);
+  }
+  if (/Reviewed processing run summaries are locked/i.test(error.message || '')) {
+    return createStoreError(409, 'REVIEWED_RUN_LOCKED', error.message);
+  }
   return createStoreError(400, 'DB_ERROR', error.message || fallbackMessage);
 }
 
@@ -502,6 +514,120 @@ export function createSupabaseFoundationStore(options = {}) {
         .select()
         .single();
       if (error) throw mapDbError(error, 'Could not create rules version.');
+      return data;
+    },
+
+    async updateRulesVersion() {
+      throw createStoreError(
+        403,
+        'RULES_IMMUTABLE',
+        'rules_versions are strictly immutable; UPDATE and DELETE are forbidden.'
+      );
+    },
+
+    async deleteRulesVersion() {
+      throw createStoreError(
+        403,
+        'RULES_IMMUTABLE',
+        'rules_versions are strictly immutable; UPDATE and DELETE are forbidden.'
+      );
+    },
+
+    async reopenRun(ctx, businessId, runId) {
+      const client = db(ctx);
+      const { data: existing, error: findErr } = await client
+        .from('processing_runs')
+        .select('id, approval_status')
+        .eq('business_id', businessId)
+        .eq('id', runId)
+        .maybeSingle();
+      if (findErr) throw mapDbError(findErr, 'Could not inspect processing run.');
+      if (!existing) return null;
+      if (existing.approval_status !== 'reviewed') {
+        throw createStoreError(
+          409,
+          'INVALID_STATE',
+          'Only a Reviewed processing run can be reopened.'
+        );
+      }
+      const { data, error } = await client
+        .from('processing_runs')
+        .update({ approval_status: 'reopened' })
+        .eq('business_id', businessId)
+        .eq('id', runId)
+        .select()
+        .maybeSingle();
+      if (error) throw mapDbError(error, 'Could not reopen processing run.');
+      return data || null;
+    },
+
+    async listPeriodLocks(ctx, businessId) {
+      const client = db(ctx);
+      const { data, error } = await client
+        .from('period_locks')
+        .select('*')
+        .eq('business_id', businessId)
+        .order('period', { ascending: false });
+      if (error) throw mapDbError(error, 'Could not load period locks.');
+      return data || [];
+    },
+
+    async getPeriodLock(ctx, businessId, period) {
+      const client = db(ctx);
+      const { data, error } = await client
+        .from('period_locks')
+        .select('*')
+        .eq('business_id', businessId)
+        .eq('period', period)
+        .maybeSingle();
+      if (error) throw mapDbError(error, 'Could not load period lock.');
+      return data || null;
+    },
+
+    async closePeriod(ctx, businessId, period, { reason = '' } = {}) {
+      const client = db(ctx);
+      const now = new Date().toISOString();
+      const { data, error } = await client
+        .from('period_locks')
+        .upsert(
+          {
+            business_id: businessId,
+            period,
+            status: 'closed',
+            closed_by: ctx.user.id,
+            closed_at: now,
+            reason: String(reason || '').trim(),
+            updated_at: now
+          },
+          { onConflict: 'business_id,period' }
+        )
+        .select()
+        .single();
+      if (error) throw mapDbError(error, 'Could not close period.');
+      return data;
+    },
+
+    async reopenPeriod(ctx, businessId, period, { reason }) {
+      const existing = await this.getPeriodLock(ctx, businessId, period);
+      if (!existing || existing.status !== 'closed') {
+        throw createStoreError(409, 'PERIOD_NOT_CLOSED', `Period ${period} is not currently closed.`);
+      }
+      const client = db(ctx);
+      const now = new Date().toISOString();
+      const { data, error } = await client
+        .from('period_locks')
+        .update({
+          status: 'reopened',
+          reopened_by: ctx.user.id,
+          reopened_at: now,
+          reason: String(reason || '').trim(),
+          updated_at: now
+        })
+        .eq('business_id', businessId)
+        .eq('period', period)
+        .select()
+        .single();
+      if (error) throw mapDbError(error, 'Could not reopen period.');
       return data;
     },
 

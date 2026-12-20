@@ -25,7 +25,8 @@ const EXPECTED_TABLES = [
   'retention_settings',
   'reminder_calendar',
   'notification_prefs',
-  'saved_filters'
+  'saved_filters',
+  'period_locks'
 ];
 
 describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
@@ -65,6 +66,15 @@ describe('SQL migrations security invariants (Stage 1 + Task 1.2)', () => {
     expect(sqlAll).toMatch(/ADD COLUMN IF NOT EXISTS row_hash/i);
     expect(sqlAll).toMatch(/CREATE TRIGGER trg_audit_log_hash_chain/i);
     expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.verify_audit_log_chain/i);
+  });
+
+  it('defines unconditional rules/source immutability triggers, reviewed run summary lock & period_locks in migration 013', () => {
+    expect(sqlAll).toMatch(/CREATE OR REPLACE FUNCTION public\.prevent_mutating_rules_versions_always/i);
+    expect(sqlAll).toMatch(/CREATE TRIGGER trg_transactions_source_immutable/i);
+    expect(sqlAll).toMatch(/CREATE TRIGGER trg_processing_runs_reviewed_lock/i);
+    expect(sqlAll).toMatch(/CREATE TABLE IF NOT EXISTS public\.period_locks/i);
+    expect(sqlAll).toMatch(/CREATE TRIGGER trg_uploads_block_closed_period/i);
+    expect(sqlAll).toMatch(/CREATE TRIGGER trg_transaction_edits_block_closed_period/i);
   });
 });
 

@@ -14,6 +14,41 @@ export const runParamsSchema = z
   })
   .strict();
 
+export const periodParamsSchema = z
+  .object({
+    businessId: z.string().uuid('Invalid business ID format.'),
+    period: z.string().regex(/^\d{4}-\d{2}$/, 'Period must use YYYY-MM format.')
+  })
+  .strict();
+
+export const periodCloseBodySchema = z
+  .object({
+    reason: z.string().trim().max(300).optional().default('')
+  })
+  .strict()
+  .optional()
+  .default({});
+
+export const periodReopenBodySchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'A reason is required to reopen a closed period.' })
+      .trim()
+      .min(3, 'Enter a reason of at least 3 characters.')
+      .max(300)
+  })
+  .strict();
+
+export const runReopenBodySchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'A reason is required to reopen a reviewed run.' })
+      .trim()
+      .min(3, 'Enter a reason of at least 3 characters.')
+      .max(300)
+  })
+  .strict();
+
 export const exportParamsSchema = z
   .object({
     businessId: z.string().uuid('Invalid business ID format.'),

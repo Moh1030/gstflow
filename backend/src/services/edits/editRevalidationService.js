@@ -67,6 +67,16 @@ export async function applyTransactionEditAndRevalidate(
       'Cannot edit a superseded upload version. Edit the current version instead.'
     );
   }
+  if (typeof store.getPeriodLock === 'function') {
+    const lock = await store.getPeriodLock(ctx, businessId, bundle.run.period);
+    if (lock?.status === 'closed') {
+      throw createServiceError(
+        409,
+        'PERIOD_LOCKED',
+        `Period ${bundle.run.period} is closed. Reopen the period before editing.`
+      );
+    }
+  }
 
   const targetRow = bundle.transactions.find((t) => t.id === transactionId);
   if (!targetRow) {
@@ -225,6 +235,16 @@ export async function revertTransactionToSource(
       'READ_ONLY_VERSION',
       'Cannot revert rows in a superseded upload version.'
     );
+  }
+  if (typeof store.getPeriodLock === 'function') {
+    const lock = await store.getPeriodLock(ctx, businessId, bundle.run.period);
+    if (lock?.status === 'closed') {
+      throw createServiceError(
+        409,
+        'PERIOD_LOCKED',
+        `Period ${bundle.run.period} is closed. Reopen the period before reverting rows.`
+      );
+    }
   }
 
   const targetRow = bundle.transactions.find((t) => t.id === transactionId);
