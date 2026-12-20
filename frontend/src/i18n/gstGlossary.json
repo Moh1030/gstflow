@@ -1,0 +1,150 @@
+{
+  "version": "1.0.0",
+  "policy": "No machine translation of GST tax terms without human/CA review. Until reviewed=true, Hindi UI keeps the verified English statutory term.",
+  "terms": [
+    {
+      "key": "gstin",
+      "en": "GSTIN",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Keep statutory acronym GSTIN unchanged unless local explanation is approved."
+    },
+    {
+      "key": "gstr1",
+      "en": "GSTR-1",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Statutory return form name GSTR-1."
+    },
+    {
+      "key": "taxableValue",
+      "en": "Taxable value",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Needs CA sign-off before enabling Hindi label (e.g. कर योग्य मूल्य)."
+    },
+    {
+      "key": "totalTax",
+      "en": "Total tax",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Needs CA sign-off before enabling Hindi label (e.g. कुल कर)."
+    },
+    {
+      "key": "invoiceTotal",
+      "en": "Invoice total",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Needs CA sign-off before enabling Hindi label."
+    },
+    {
+      "key": "placeOfSupply",
+      "en": "Place of supply",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Needs CA sign-off before enabling Hindi statutory phrasing (आपूर्ति का स्थान)."
+    },
+    {
+      "key": "creditNote",
+      "en": "Credit note",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Needs CA sign-off before enabling Hindi label."
+    },
+    {
+      "key": "igst",
+      "en": "IGST",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Statutory tax head acronym IGST."
+    },
+    {
+      "key": "cgst",
+      "en": "CGST",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Statutory tax head acronym CGST."
+    },
+    {
+      "key": "sgst",
+      "en": "SGST",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Statutory tax head acronym SGST."
+    },
+    {
+      "key": "utgst",
+      "en": "UTGST",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Statutory tax head acronym UTGST."
+    },
+    {
+      "key": "hsn",
+      "en": "HSN",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "Harmonized System of Nomenclature code."
+    },
+    {
+      "key": "b2b",
+      "en": "B2B",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "GSTR-1 Table 4A/4B/6B category."
+    },
+    {
+      "key": "b2cs",
+      "en": "B2CS",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "GSTR-1 Table 7 category."
+    },
+    {
+      "key": "b2cl",
+      "en": "B2CL",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "GSTR-1 Table 5 category."
+    },
+    {
+      "key": "cdnr",
+      "en": "CDNR",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "GSTR-1 Table 9B registered credit notes."
+    },
+    {
+      "key": "cdnur",
+      "en": "CDNUR",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": true,
+      "note": "GSTR-1 Table 9B unregistered large credit notes."
+    },
+    {
+      "key": "reconciled",
+      "en": "Reconciled",
+      "hiReviewed": null,
+      "reviewed": false,
+      "keepStatutoryCode": false,
+      "note": "Financial reconciliation state; awaits CA sign-off before translating."
+    }
+  ]
+}

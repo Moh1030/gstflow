@@ -1,0 +1,23 @@
+{
+  "name": "gstflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GSTFlow - GST Data Preparation & Reconciliation Platform for Indian E-commerce Sellers",
+  "workspaces": [
+    "gst-engine",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c blue,magenta \"npm --workspace=backend run dev\" \"npm --workspace=frontend run dev\"",
+    "build": "npm --workspace=frontend run build",
+    "test": "npm test --workspaces",
+    "test:watch": "npm --workspace=gst-engine run test:watch"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
