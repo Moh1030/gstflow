@@ -16,6 +16,7 @@ export function DashboardView({
   approvalStatus,
   lastExportMeta,
   selectedPeriod,
+  authToken = '',
   onSelectPeriod,
   onNavigate,
   onLoadSample,
@@ -25,8 +26,15 @@ export function DashboardView({
   const [reminderError, setReminderError] = useState(null);
 
   useEffect(() => {
+    if (!authToken) {
+      setReminders([]);
+      setReminderError(null);
+      return undefined;
+    }
     let cancelled = false;
-    fetch('/api/reminders')
+    fetch('/api/reminders', {
+      headers: { Authorization: `Bearer ${authToken}` }
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data?.ok && Array.isArray(data.reminders)) {
@@ -41,7 +49,7 @@ export function DashboardView({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authToken]);
 
   const periodRows = useMemo(() => {
     const txs = processedData?.batch?.transactions || [];
@@ -308,6 +316,10 @@ export function DashboardView({
           {reminderError ? (
             <div className="ledger-section" style={{ fontSize: 13, color: 'var(--muted)' }}>
               {reminderError}
+            </div>
+          ) : !authToken ? (
+            <div className="ledger-section" style={{ fontSize: 13, color: 'var(--muted)' }}>
+              Sign in under Settings → Business to load workspace-specific reminders. Always verify filing due dates directly on the GST portal.
             </div>
           ) : reminders.length === 0 ? (
             <div className="ledger-section" style={{ fontSize: 13, color: 'var(--muted)' }}>

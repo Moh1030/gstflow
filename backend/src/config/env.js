@@ -193,7 +193,13 @@ export function validateEnv(rawEnv = process.env) {
     }
   }
 
-  const corsOrigins = d.CORS_ORIGIN.split(',')
+  const rawCorsOrigins =
+    d.NODE_ENV === 'development' && rawEnv.CORS_ORIGIN === undefined
+      ? 'http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174'
+      : d.CORS_ORIGIN;
+
+  const corsOrigins = rawCorsOrigins
+    .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 

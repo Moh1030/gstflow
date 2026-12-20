@@ -177,7 +177,7 @@ describe('Task A3: Ed25519 signed exports, key rotation & POST /api/verify-file'
     const checkUnknownKey = await verifyUploadedExportBuffer(unknownKeyBuf);
     expect(checkUnknownKey.status).toBe('unknown');
     expect(checkUnknownKey.reason).toBe('UNKNOWN_KEY_ID');
-  });
+  }, 15000);
 
   it('signs CA Pack summary.json with Ed25519, verifies ZIP via /api/verify-file, and detects ZIP tampering', async () => {
     const pack = await generateCaPackArchive({

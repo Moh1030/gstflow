@@ -34,6 +34,7 @@ describe('DashboardView period preparation checklist', () => {
         approvalStatus="pending_review"
         lastExportMeta={null}
         selectedPeriod="ALL"
+        authToken="test-token"
         onNavigate={vi.fn()}
         onLoadSample={onLoadSample}
         busy={false}
