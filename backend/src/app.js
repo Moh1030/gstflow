@@ -1,8 +1,13 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import { getEnvConfig } from './config/env.js';
 import { createRateLimiters } from './middleware/rateLimit.js';
 import { createAuthMiddleware } from './middleware/auth.js';
+import {
+  createLogger,
+  requestObservabilityMiddleware
+} from './middleware/observability.js';
 import { createSupabaseFoundationStore } from './db/supabaseFoundationStore.js';
 import { createGstRouter } from './routes/gstRoutes.js';
 import { createFoundationRouter } from './routes/foundationRoutes.js';
@@ -12,13 +17,30 @@ import { createWhatsAppPlaceholderAdapter } from './services/notifications/whats
 
 export function createApp(options = {}) {
   const app = express();
-  const env = getEnvConfig();
+  const env = options.env || getEnvConfig();
   const corsOrigin = options.corsOrigin || env.corsOrigin;
+  const logger = options.logger || createLogger({ level: env.logLevel });
+
+  app.locals.logger = logger;
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' }
+    })
+  );
+  app.use(requestObservabilityMiddleware({ logger }));
 
   app.use(
     cors({
       origin: corsOrigin,
-      credentials: false
+      credentials: false,
+      exposedHeaders: [
+        'X-Request-Id',
+        'X-Export-Id',
+        'X-Export-Storage-Path',
+        'X-Export-Checksum',
+        'X-Rules-Version',
+        'X-Run-Id'
+      ]
     })
   );
   app.use(express.json({ limit: '15mb' }));
@@ -27,7 +49,13 @@ export function createApp(options = {}) {
   app.use('/api', apiLimiter);
 
   // Phase 1 stateless preparation routes
-  app.use('/api', createGstRouter({ featureFlags: options.featureFlags }));
+  app.use(
+    '/api',
+    createGstRouter({
+      featureFlags: options.featureFlags,
+      readinessCheck: options.readinessCheck
+    })
+  );
 
   // Phase 2 Stage 1 authenticated tenant, onboarding, storage, and audit routes
   const store = options.store || createSupabaseFoundationStore();
@@ -50,7 +78,7 @@ export function createApp(options = {}) {
     })
   );
 
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
     if (err?.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({
         ok: false,
@@ -60,6 +88,14 @@ export function createApp(options = {}) {
         }
       });
     }
+
+    req.log?.error(
+      {
+        errCode: err?.code || 'INTERNAL_ERROR',
+        statusCode: err?.status || 500
+      },
+      'Unhandled request error'
+    );
 
     return res.status(500).json({
       ok: false,

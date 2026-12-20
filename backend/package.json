@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "retention:sweep": "node src/scripts/retentionSweep.js",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -17,8 +18,10 @@
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
+    "helmet": "^9.0.0",
     "multer": "^1.4.5-lts.1",
     "papaparse": "^5.4.1",
+    "pino": "^10.4.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {

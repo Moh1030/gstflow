@@ -100,7 +100,7 @@ npm test
 
 Latest verified test suite results:
 - `@gstflow/gst-engine`: **32 passed** across 5 test files
-- `@gstflow/backend`: **52 passed, 1 skipped** across 15 test files (`rls.integration.test.js` skips its live PostgreSQL block when `SUPABASE_URL`/keys are not configured)
+- `@gstflow/backend`: **57 passed, 5 skipped** across 16 test files (`rls.integration.test.js` skips its live PostgreSQL block when `SUPABASE_URL`/keys are not configured)
 - `@gstflow/frontend`: **7 passed** across 3 test files
 
 ### Running Live RLS Integration Tests Locally (`supabase start`)
@@ -142,4 +142,6 @@ node backend/src/examples/demo-stage9.js
 - [CA Verification Checklist (45 items)](docs/ca-review-checklist.md)
 - [Accounting Export Format Specifications (Tally / Zoho / Busy)](docs/export-formats.md)
 - [Bilingual GST Glossary Review Sheet](docs/gst-glossary-review.md)
+- [Production Deployment & Retention Scheduling](docs/deployment.md)
+- [OpenAPI 3.0 Specification](docs/openapi.yaml)
 - [Database Migrations & RLS Guide](database/README.md)

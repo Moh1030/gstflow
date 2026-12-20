@@ -12,7 +12,8 @@
     "dev": "concurrently -n API,WEB -c blue,magenta \"npm --workspace=backend run dev\" \"npm --workspace=frontend run dev\"",
     "build": "npm --workspace=frontend run build",
     "test": "npm test --workspaces",
-    "test:watch": "npm --workspace=gst-engine run test:watch"
+    "test:watch": "npm --workspace=gst-engine run test:watch",
+    "retention:sweep": "npm --workspace=backend run retention:sweep"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

@@ -44,6 +44,7 @@ import {
   statelessRevalidateBodySchema
 } from '../validation/schemas.js';
 import { isSupabaseConfigured } from '../config/env.js';
+import { createAdminSupabaseClient } from '../db/supabaseClient.js';
 import { computeDeterministicBatchChecksum } from '../services/rules/rulesVersioningService.js';
 import { ENGINE_VERSION } from '../services/history/uploadIngestionService.js';
 
@@ -103,7 +104,7 @@ function extractAvailablePeriods(transactions) {
   return Array.from(months).sort();
 }
 
-export function createGstRouter({ featureFlags = {} } = {}) {
+export function createGstRouter({ featureFlags = {}, readinessCheck = null } = {}) {
   const router = express.Router();
 
   router.get('/health', (_req, res) => {
@@ -113,6 +114,103 @@ export function createGstRouter({ featureFlags = {} } = {}) {
       supabaseConfigured: isSupabaseConfigured(),
       featureFlags: getFeatureFlags(featureFlags)
     });
+  });
+
+  router.get('/health/ready', async (_req, res) => {
+    const timestamp = new Date().toISOString();
+    const engineOk = Array.isArray(TAX_RULES_VERSIONS) && TAX_RULES_VERSIONS.length > 0;
+    const supabaseConfigured = isSupabaseConfigured();
+
+    if (!engineOk) {
+      return res.status(503).json({
+        ok: false,
+        status: 'not_ready',
+        mode: supabaseConfigured ? 'supabase' : 'stateless',
+        checks: { engine: 'error', supabase: supabaseConfigured ? 'unknown' : 'not_configured' },
+        timestamp
+      });
+    }
+
+    if (readinessCheck) {
+      try {
+        const result = await readinessCheck();
+        if (result === false || result?.ok === false) {
+          return res.status(503).json({
+            ok: false,
+            status: 'not_ready',
+            mode: supabaseConfigured ? 'supabase' : 'stateless',
+            checks: { engine: 'ok', supabase: 'error' },
+            timestamp
+          });
+        }
+        return res.json({
+          ok: true,
+          status: 'ready',
+          mode: supabaseConfigured ? 'supabase' : 'stateless',
+          checks: { engine: 'ok', supabase: supabaseConfigured ? 'ok' : 'not_configured' },
+          timestamp
+        });
+      } catch {
+        return res.status(503).json({
+          ok: false,
+          status: 'not_ready',
+          mode: supabaseConfigured ? 'supabase' : 'stateless',
+          checks: { engine: 'ok', supabase: 'error' },
+          timestamp
+        });
+      }
+    }
+
+    if (!supabaseConfigured) {
+      return res.json({
+        ok: true,
+        status: 'ready',
+        mode: 'stateless',
+        checks: { engine: 'ok', supabase: 'not_configured' },
+        timestamp
+      });
+    }
+
+    try {
+      const admin = createAdminSupabaseClient();
+      if (!admin) {
+        return res.status(503).json({
+          ok: false,
+          status: 'not_ready',
+          mode: 'supabase',
+          checks: { engine: 'ok', supabase: 'error' },
+          timestamp
+        });
+      }
+      const { error } = await admin
+        .from('rules_versions')
+        .select('version_id', { head: true, count: 'exact' })
+        .limit(1);
+      if (error) {
+        return res.status(503).json({
+          ok: false,
+          status: 'not_ready',
+          mode: 'supabase',
+          checks: { engine: 'ok', supabase: 'error' },
+          timestamp
+        });
+      }
+      return res.json({
+        ok: true,
+        status: 'ready',
+        mode: 'supabase',
+        checks: { engine: 'ok', supabase: 'ok' },
+        timestamp
+      });
+    } catch {
+      return res.status(503).json({
+        ok: false,
+        status: 'not_ready',
+        mode: 'supabase',
+        checks: { engine: 'ok', supabase: 'error' },
+        timestamp
+      });
+    }
   });
 
   router.get('/rules', (_req, res) => {

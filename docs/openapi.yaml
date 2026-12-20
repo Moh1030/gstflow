@@ -1,0 +1,430 @@
+openapi: 3.0.3
+info:
+  title: GSTFlow Preparation & CA Review API
+  version: 0.1.0
+  description: >
+    Deterministic GST data preparation, reconciliation, versioning, inline correction overlay,
+    and read-only CA share API for Indian e-commerce sellers. Prepared data, not a GST return.
+servers:
+  - url: http://localhost:4000
+    description: Local development server
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth JWT for authenticated tenant routes
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          enum: [false]
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    HealthReadyResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        status:
+          type: string
+          enum: [ready, not_ready]
+        mode:
+          type: string
+          enum: [stateless, supabase]
+        checks:
+          type: object
+          properties:
+            engine:
+              type: string
+            supabase:
+              type: string
+        timestamp:
+          type: string
+          format: date-time
+    CreateBusinessRequest:
+      type: object
+      required: [legalName, gstins]
+      properties:
+        legalName:
+          type: string
+        tradeName:
+          type: string
+        gstins:
+          type: array
+          items:
+            type: object
+            required: [gstin]
+            properties:
+              gstin:
+                type: string
+              stateCode:
+                type: string
+              isPrimary:
+                type: boolean
+    UploadReportRequest:
+      type: object
+      required: [csvText, fileName]
+      properties:
+        csvText:
+          type: string
+        fileName:
+          type: string
+        period:
+          type: string
+          example: "2026-11"
+        templateId:
+          type: string
+          format: uuid
+        gstinRegistrationId:
+          type: string
+          format: uuid
+    EditTransactionRequest:
+      type: object
+      required: [fieldName, afterValue, reason]
+      properties:
+        fieldName:
+          type: string
+          enum: [buyerGstin, placeOfSupplyCode, shipFromStateCode, hsnCode, gstRate, invoiceDate, originalInvoiceNumber, transactionType]
+        afterValue:
+          oneOf:
+            - type: string
+            - type: number
+            - type: "null"
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 300
+    CreateShareLinkRequest:
+      type: object
+      properties:
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        maskBuyerPii:
+          type: boolean
+          default: true
+    DeleteMyDataRequest:
+      type: object
+      required: [confirmationText]
+      properties:
+        confirmationText:
+          type: string
+          enum: ["DELETE MY DATA"]
+paths:
+  /api/health:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Service alive
+  /api/health/ready:
+    get:
+      summary: Readiness probe (engine rules + Supabase connectivity)
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReadyResponse"
+        "503":
+          description: Dependency not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReadyResponse"
+  /api/rules:
+    get:
+      summary: Read-only GST rules, HSN table, mapping templates, and CA checklist assumptions
+      security: []
+      responses:
+        "200":
+          description: Deterministic rule metadata
+  /api/gst/check-columns:
+    post:
+      summary: Check CSV headers against marketplace mapping template (stateless)
+      security: []
+      responses:
+        "200":
+          description: Column check result
+  /api/gst/process:
+    post:
+      summary: Parse and run deterministic GST engine on uploaded or SAMPLE CSV (stateless)
+      security: []
+      responses:
+        "200":
+          description: Processed batch summary and reconciled transactions
+  /api/gst/export:
+    post:
+      summary: Generate GST preparation Excel workbook from stateless processed batch
+      security: []
+      responses:
+        "200":
+          description: XLSX workbook binary
+  /api/businesses:
+    get:
+      summary: List businesses where caller is an active member
+      responses:
+        "200":
+          description: List of business memberships
+    post:
+      summary: Create business with validated GSTIN(s) and owner membership
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBusinessRequest"
+      responses:
+        "201":
+          description: Business created
+  /api/businesses/{businessId}/uploads:
+    post:
+      summary: Persist upload, run deterministic gst-engine, and store atomic run + transactions
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadReportRequest"
+      responses:
+        "201":
+          description: Upload and processing run persisted
+        "409":
+          description: Duplicate exact upload or duplicate active invoice line
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/businesses/{businessId}/runs/{runId}:
+    get:
+      summary: Fetch processing run details, source & effective transactions, and reconciliation
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Processing run and transactions
+  /api/businesses/{businessId}/runs/{runId}/transactions/{transactionId}/edit:
+    post:
+      summary: Apply overlay edit with reason and re-validate deterministically via gst-engine
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: transactionId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EditTransactionRequest"
+      responses:
+        "200":
+          description: Updated run totals and transaction effective view
+  /api/businesses/{businessId}/runs/{runId}/review:
+    post:
+      summary: Mark a processing run as Reviewed (owner approval gate)
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Run approved for final export and sharing
+  /api/businesses/{businessId}/runs/{runId}/export:
+    post:
+      summary: Generate XLSX workbook, store in gstflow-exports bucket, and return binary
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: XLSX binary with X-Export-Id, X-Export-Storage-Path, X-Export-Checksum headers
+        "403":
+          description: Role or approval gate rejected export
+  /api/businesses/{businessId}/exports/{exportId}/download:
+    get:
+      summary: Issue short-lived signed download URL for a stored XLSX or CA Pack in gstflow-exports
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: exportId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Signed download URL and export metadata
+        "404":
+          description: Export deleted or not found
+  /api/businesses/{businessId}/runs/{runId}/share-links:
+    post:
+      summary: Create time-limited read-only CA share link for a Reviewed run
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateShareLinkRequest"
+      responses:
+        "201":
+          description: Created share link returning frontend shareUrl (token shown once)
+  /api/share/{token}:
+    get:
+      summary: Fetch read-only CA snapshot JSON for a valid non-revoked share token
+      security: []
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Snapshot payload respecting mask_buyer_pii
+        "404":
+          description: Invalid share link
+        "410":
+          description: Share link expired or revoked
+  /api/share/{token}/ca-pack:
+    get:
+      summary: Download ZIP CA Pack (XLSX, summary.json, rules-version.json, assumptions checklist)
+      security: []
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ZIP archive binary
+  /api/businesses/{businessId}/retention:
+    get:
+      summary: Read business data retention settings and deletion caveats
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Retention settings and caveats
+    put:
+      summary: Update retention days (30/90/180/365) and auto-delete flag (owner only)
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Updated retention policy
+  /api/businesses/{businessId}/delete-my-data:
+    post:
+      summary: Immediately purge uploads, runs, transactions, exports, storage files, and share links
+      parameters:
+        - in: path
+          name: businessId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteMyDataRequest"
+      responses:
+        "200":
+          description: Deletion counts and non-personal audit tombstone
