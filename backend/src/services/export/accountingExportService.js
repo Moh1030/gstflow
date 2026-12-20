@@ -2,6 +2,11 @@ import ExcelJS from 'exceljs';
 import Papa from 'papaparse';
 import { round2 } from '@gstflow/gst-engine';
 import { buildZipBuffer } from '../share/caPackService.js';
+import {
+  sanitizeSpreadsheetCell,
+  sanitizeRowValues,
+  sanitizeSpreadsheetRow
+} from './spreadsheetSanitizer.js';
 
 /**
  * 2-digit GST numeric state code -> 2-letter India alpha code used by Zoho Books India POS.
@@ -73,7 +78,7 @@ function isTxReportable(tx) {
 }
 
 function escapeXml(val) {
-  return String(val ?? '')
+  return String(sanitizeSpreadsheetCell(val) ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -218,36 +223,40 @@ export function exportToZohoBooksCsv(batchResult, options = {}) {
     const unitRate = round2(taxableAbs / qty);
 
     if (tx.transactionType === 'CREDIT_NOTE') {
-      creditNoteRows.push({
-        'Credit Note Number': tx.invoiceNumber,
-        'Credit Note Date': tx.invoiceDate,
-        'Reference Invoice': tx.originalInvoiceNumber || '',
-        'Customer Name': customerName,
-        'GST Treatment': gstTreatment,
-        'Place of Supply': posAlpha,
-        'Customer GSTIN': tx.buyerGstin || '',
-        'Item Name': itemName,
-        'HSN/SAC': tx.hsnCode || '',
-        Quantity: qty,
-        Rate: unitRate.toFixed(2),
-        'Tax Name': taxName,
-        'Tax %': rateNum
-      });
+      creditNoteRows.push(
+        sanitizeSpreadsheetRow({
+          'Credit Note Number': tx.invoiceNumber,
+          'Credit Note Date': tx.invoiceDate,
+          'Reference Invoice': tx.originalInvoiceNumber || '',
+          'Customer Name': customerName,
+          'GST Treatment': gstTreatment,
+          'Place of Supply': posAlpha,
+          'Customer GSTIN': tx.buyerGstin || '',
+          'Item Name': itemName,
+          'HSN/SAC': tx.hsnCode || '',
+          Quantity: qty,
+          Rate: unitRate.toFixed(2),
+          'Tax Name': taxName,
+          'Tax %': rateNum
+        })
+      );
     } else {
-      invoiceRows.push({
-        'Invoice Number': tx.invoiceNumber,
-        'Invoice Date': tx.invoiceDate,
-        'Customer Name': customerName,
-        'GST Treatment': gstTreatment,
-        'Place of Supply': posAlpha,
-        'Customer GSTIN': tx.buyerGstin || '',
-        'Item Name': itemName,
-        'HSN/SAC': tx.hsnCode || '',
-        Quantity: qty,
-        Rate: unitRate.toFixed(2),
-        'Tax Name': taxName,
-        'Tax %': rateNum
-      });
+      invoiceRows.push(
+        sanitizeSpreadsheetRow({
+          'Invoice Number': tx.invoiceNumber,
+          'Invoice Date': tx.invoiceDate,
+          'Customer Name': customerName,
+          'GST Treatment': gstTreatment,
+          'Place of Supply': posAlpha,
+          'Customer GSTIN': tx.buyerGstin || '',
+          'Item Name': itemName,
+          'HSN/SAC': tx.hsnCode || '',
+          Quantity: qty,
+          Rate: unitRate.toFixed(2),
+          'Tax Name': taxName,
+          'Tax %': rateNum
+        })
+      );
     }
   }
 
@@ -339,25 +348,27 @@ export async function exportToBusyExcelBuffer(batchResult, options = {}) {
     const saleType = isInterstate ? `I/GST-${rate}%` : `L/GST-${rate}%`;
     const vchType = tx.transactionType === 'CREDIT_NOTE' ? 'Credit Note' : 'Sales';
 
-    ws.addRow([
-      tx.invoiceDate,
-      tx.invoiceNumber,
-      vchType,
-      saleType,
-      resolvePartyName(tx, cfg),
-      tx.buyerGstin || '',
-      tx.placeOfSupplyCode || '',
-      tx.hsnCode || '',
-      tx.sku || '',
-      round2(Number(calc.taxableValue || 0)),
-      rate,
-      round2(Number(calc.cgst || 0)),
-      round2(Number(calc.sgst || 0)),
-      round2(Number(calc.igst || 0)),
-      round2(Number(calc.utgst || 0)),
-      round2(Number(calc.cess || 0)),
-      round2(Number(calc.invoiceTotal || 0))
-    ]);
+    ws.addRow(
+      sanitizeRowValues([
+        tx.invoiceDate,
+        tx.invoiceNumber,
+        vchType,
+        saleType,
+        resolvePartyName(tx, cfg),
+        tx.buyerGstin || '',
+        tx.placeOfSupplyCode || '',
+        tx.hsnCode || '',
+        tx.sku || '',
+        round2(Number(calc.taxableValue || 0)),
+        rate,
+        round2(Number(calc.cgst || 0)),
+        round2(Number(calc.sgst || 0)),
+        round2(Number(calc.igst || 0)),
+        round2(Number(calc.utgst || 0)),
+        round2(Number(calc.cess || 0)),
+        round2(Number(calc.invoiceTotal || 0))
+      ])
+    );
   }
 
   return Buffer.from(await wb.xlsx.writeBuffer());

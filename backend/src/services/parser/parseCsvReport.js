@@ -11,6 +11,74 @@ import {
   parseIndianNumber
 } from './normalizers.js';
 
+const DEFAULT_MAX_UPLOAD_HEADERS = 100;
+const DEFAULT_MAX_UPLOAD_ROWS = 25000;
+
+const BINARY_MAGIC_SIGNATURES = [
+  Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d]), // %PDF-
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]), // ZIP / XLSX / DOCX
+  Buffer.from([0x50, 0x4b, 0x05, 0x06]), // ZIP empty
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), // PNG
+  Buffer.from([0xff, 0xd8, 0xff]), // JPEG
+  Buffer.from('GIF87a', 'ascii'),
+  Buffer.from('GIF89a', 'ascii'),
+  Buffer.from([0x4d, 0x5a]), // PE / EXE / DLL (MZ)
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46]), // ELF
+  Buffer.from([0x1f, 0x8b]), // GZIP
+  Buffer.from([0xff, 0xfe]), // UTF-16 LE BOM
+  Buffer.from([0xfe, 0xff]) // UTF-16 BE BOM
+];
+
+function validateRawCsvPayload(input, { maxBytes }) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
+  if (buf.length > maxBytes) {
+    return createParserError(
+      'UPLOAD_TOO_LARGE',
+      `Uploaded CSV size (${buf.length} bytes) exceeds limit (${maxBytes} bytes).`
+    );
+  }
+
+  // Strip UTF-8 BOM bytes if present before magic-byte scanning
+  const scanBuf =
+    buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+      ? buf.subarray(3)
+      : buf;
+
+  for (const sig of BINARY_MAGIC_SIGNATURES) {
+    if (scanBuf.length >= sig.length && scanBuf.subarray(0, sig.length).equals(sig)) {
+      return createParserError(
+        'BINARY_CONTENT_NOT_ALLOWED',
+        'Uploaded file matches a binary file signature instead of plain CSV text.'
+      );
+    }
+  }
+
+  const sampleLen = Math.min(scanBuf.length, 8192);
+  let suspiciousControls = 0;
+  for (let i = 0; i < sampleLen; i += 1) {
+    const b = scanBuf[i];
+    if (b === 0x00) {
+      return createParserError(
+        'BINARY_CONTENT_NOT_ALLOWED',
+        'Uploaded file contains NUL bytes and appears to be binary rather than CSV.'
+      );
+    }
+    const isAllowedControl = b === 0x09 || b === 0x0a || b === 0x0d;
+    if ((b < 0x20 && !isAllowedControl) || b === 0x7f) {
+      suspiciousControls += 1;
+    }
+  }
+
+  if (sampleLen > 0 && suspiciousControls / sampleLen > 0.1) {
+    return createParserError(
+      'BINARY_CONTENT_NOT_ALLOWED',
+      'Uploaded file contains binary control sequences rather than plain UTF-8 CSV text.'
+    );
+  }
+
+  return null;
+}
+
 function createParserError(code, message, details = {}) {
   return {
     ok: false,
@@ -413,6 +481,17 @@ export function parseCsvReport(input, options = {}) {
     return createParserError('EMPTY_FILE', 'Uploaded CSV input is empty.');
   }
 
+  const maxBytes =
+    options.maxBytes ?? Number(process.env.MAX_UPLOAD_SIZE_MB || 10) * 1024 * 1024;
+  const maxHeaders = options.maxHeaders ?? DEFAULT_MAX_UPLOAD_HEADERS;
+  const maxRows =
+    options.maxRows ?? Number(process.env.MAX_UPLOAD_ROWS || DEFAULT_MAX_UPLOAD_ROWS);
+
+  const rawGuardErr = validateRawCsvPayload(input, { maxBytes });
+  if (rawGuardErr) {
+    return rawGuardErr;
+  }
+
   const csvText = Buffer.isBuffer(input) ? input.toString('utf8') : String(input);
   const cleanedText = csvText.replace(/^\uFEFF/, '');
 
@@ -454,6 +533,12 @@ export function parseCsvReport(input, options = {}) {
   }
 
   const rawHeaders = allRows[headerRowIdx];
+  if (rawHeaders.length > maxHeaders) {
+    return createParserError(
+      'TOO_MANY_COLUMNS',
+      `CSV header count (${rawHeaders.length}) exceeds maximum allowed (${maxHeaders}).`
+    );
+  }
   const detection = detectReportType(rawHeaders, options);
   if (!detection.ok) {
     const cleanedHeaders = rawHeaders.map((h) => String(h ?? '').replace(/^\uFEFF/, '').trim());
@@ -502,6 +587,12 @@ export function parseCsvReport(input, options = {}) {
 
     const tx = mapRowToCommonTransaction(row, csvLineNumber, detection, rowWarnings);
     transactions.push(tx);
+    if (transactions.length > maxRows) {
+      return createParserError(
+        'TOO_MANY_ROWS',
+        `CSV row count exceeds maximum allowed (${maxRows} rows per upload). Split the report by period and upload again.`
+      );
+    }
   }
 
   if (transactions.length === 0) {

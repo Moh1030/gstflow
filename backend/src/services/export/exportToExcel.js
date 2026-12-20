@@ -5,6 +5,7 @@ import {
   computeWorkbookContentDigest,
   signDigestEd25519
 } from './signingService.js';
+import { sanitizeSpreadsheetCell, sanitizeRowValues } from './spreadsheetSanitizer.js';
 import {
   DISCLAIMER_TEXT,
   PREP_TABLE_BANNER,
@@ -110,7 +111,7 @@ function addTransactionsSheet(workbook, transactions) {
     const diffResult = (a, b) => (a === null || b === null ? 0 : round2(a - b));
 
     const row = ws.getRow(r);
-    row.values = [
+    row.values = sanitizeRowValues([
       tx.rowIndex ?? idx + 1,
       tx.validation?.status || 'UNKNOWN',
       tx.invoiceNumber || '',
@@ -159,7 +160,7 @@ function addTransactionsSheet(workbook, transactions) {
       },
       formatIssuesText(tx.validation?.issues),
       tx.isEdited || tx.is_edited ? 'Edited' : 'No'
-    ];
+    ]);
 
     const status = tx.validation?.status;
     const statusFill =
@@ -246,7 +247,7 @@ function addCategorySheet(workbook, sheetName, rows) {
     sums.invoiceTotal = round2(sums.invoiceTotal + invTotal);
 
     const row = ws.getRow(r);
-    row.values = [
+    row.values = sanitizeRowValues([
       tx.rowIndex ?? idx + 1,
       tx.classification?.gstCategory || '',
       tx.invoiceNumber || '',
@@ -267,7 +268,7 @@ function addCategorySheet(workbook, sheetName, rows) {
       totalTax,
       invTotal,
       tx.isEdited || tx.is_edited ? 'Edited' : 'No'
-    ];
+    ]);
     const statusFill = tx.validation?.status === 'WARNING' ? FILLS.WARNING : null;
     styleDataRow(row, headers.length, currencyCols, statusFill);
   });
@@ -351,7 +352,7 @@ function addSummaryBreakdownSheet(workbook, sheetName, headers, rows, keyExtract
     sums.invoiceTotal = round2(sums.invoiceTotal + invTotal);
 
     const row = ws.getRow(r);
-    row.values = [
+    row.values = sanitizeRowValues([
       ...keyExtractor(item),
       cnt,
       taxable,
@@ -362,7 +363,7 @@ function addSummaryBreakdownSheet(workbook, sheetName, headers, rows, keyExtract
       cess,
       totalTax,
       invTotal
-    ];
+    ]);
     styleDataRow(row, headers.length, currencyCols);
     row.getCell(countCol).numFmt = INTEGER_FORMAT;
     row.getCell(countCol).alignment = { vertical: 'middle', horizontal: 'right' };
@@ -457,7 +458,7 @@ function addErrorsAndWarningsSheet(workbook, transactions) {
     );
     for (const issue of issues) {
       const row = ws.getRow(r);
-      row.values = [
+      row.values = sanitizeRowValues([
         tx.rowIndex ?? '',
         issue.severity,
         tx.invoiceNumber || '',
@@ -469,7 +470,7 @@ function addErrorsAndWarningsSheet(workbook, transactions) {
         tx.reportedTax ? money(tx.reportedTax.total) : null,
         money(tx.calculatedTax?.totalTax),
         money(tx.calculatedTax?.invoiceTotal)
-      ];
+      ]);
       const fill = issue.severity === 'ERROR' ? FILLS.ERROR : FILLS.WARNING;
       styleDataRow(row, headers.length, currencyCols, fill);
       r += 1;
@@ -521,7 +522,7 @@ function addExcludedSheet(workbook, excludedTransactions) {
     sums.invTotal = round2(sums.invTotal + (invTotal || 0));
 
     const row = ws.getRow(r);
-    row.values = [
+    row.values = sanitizeRowValues([
       tx.rowIndex ?? idx + 1,
       classifyExclusionReason(tx),
       tx.validation?.status || '',
@@ -534,7 +535,7 @@ function addExcludedSheet(workbook, excludedTransactions) {
       compTax,
       invTotal,
       formatIssuesText(tx.validation?.issues)
-    ];
+    ]);
 
     const fill = tx.validation?.status === 'ERROR' ? FILLS.ERROR : null;
     styleDataRow(row, headers.length, currencyCols, fill);
@@ -936,14 +937,14 @@ function populateSummarySheet(ws, batchResult, refs, options) {
   styleTableHeaderRow(metaHeader, 2);
 
   const metaRows = [
-    ['Business', meta.businessName || 'Stateless Session'],
-    ['GSTIN', meta.gstin || '—'],
-    ['Period', meta.period || periodLabel],
+    ['Business', sanitizeSpreadsheetCell(meta.businessName || 'Stateless Session')],
+    ['GSTIN', sanitizeSpreadsheetCell(meta.gstin || '—')],
+    ['Period', sanitizeSpreadsheetCell(meta.period || periodLabel)],
     ['Run ID', meta.runId || '—'],
     ['Engine Version', meta.engineVersion || '1.0.0'],
     ['Rules Version', meta.rulesVersion || '2026.04.1'],
     ['Exported Timestamp', meta.exportedAt || new Date().toISOString()],
-    ['Exported By', meta.exportedBy || 'Stateless User'],
+    ['Exported By', sanitizeSpreadsheetCell(meta.exportedBy || 'Stateless User')],
     ['Checksum (SHA-256)', meta.checksum || '—']
   ];
 
