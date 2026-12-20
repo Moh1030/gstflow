@@ -1,5 +1,4 @@
 import React from 'react';
-import { ChevronRight, Menu } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 export function TopBar({
@@ -7,10 +6,14 @@ export function TopBar({
   periods,
   selectedPeriod,
   onChangePeriod,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  theme = 'light',
+  onToggleTheme,
+  onOpenCommandPalette
 }) {
   const { t, i18n } = useTranslation();
   const currentLang = i18n.language === 'hi' ? 'hi' : 'en';
+
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -20,14 +23,14 @@ export function TopBar({
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
         >
-          <Menu size={16} />
+          Menu
         </button>
 
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <span>GSTFlow</span>
           {breadcrumb.map((part, idx) => (
             <React.Fragment key={part}>
-              <ChevronRight size={13} aria-hidden="true" />
+              <span className="breadcrumb-sep" aria-hidden="true">/</span>
               {idx === breadcrumb.length - 1 ? (
                 <span className="breadcrumb-current">{part}</span>
               ) : (
@@ -39,12 +42,35 @@ export function TopBar({
       </div>
 
       <div className="period-wrap">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            className="topbar-utility-btn"
+            onClick={onOpenCommandPalette}
+            aria-label={t('topBar.commandPalette')}
+            title="Ctrl+K"
+          >
+            <span>{t('topBar.commandPalette')}</span>
+            <span className="kbd-hint">Ctrl+K</span>
+          </button>
+        )}
+
+        {onToggleTheme && (
+          <button
+            type="button"
+            className="topbar-utility-btn"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? t('topBar.switchToLight') : t('topBar.switchToDark')}
+          >
+            {theme === 'dark' ? t('topBar.themeLight') : t('topBar.themeDark')}
+          </button>
+        )}
+
         <button
           type="button"
-          className="select-input"
+          className="topbar-utility-btn"
           aria-label={t('topBar.language')}
           onClick={() => i18n.changeLanguage(currentLang === 'hi' ? 'en' : 'hi')}
-          style={{ marginRight: 6, cursor: 'pointer' }}
         >
           {currentLang === 'hi' ? 'EN' : 'हिं'}
         </button>

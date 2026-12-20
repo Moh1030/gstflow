@@ -29,6 +29,7 @@ export const i18nResources = {
       noticeBar: 'Prepared data, not a GST return. Verify with your CA before filing.',
       railFooter: 'Local preparation workspace. No GSTN credentials stored.',
       nav: {
+        dashboard: 'Dashboard',
         upload: 'Upload',
         review: 'Review',
         all: 'All',
@@ -41,12 +42,24 @@ export const i18nResources = {
         export: 'Export',
         settingsGroup: 'Settings',
         rules: 'Rules',
-        business: 'Business'
+        business: 'Business',
+        verificationGroup: 'Verification',
+        verifyFile: 'Verify export'
       },
       topBar: {
         period: 'Period',
         all: 'All',
-        language: 'Language'
+        language: 'Language',
+        commandPalette: 'Jump',
+        themeLight: 'Light',
+        themeDark: 'Dark',
+        switchToLight: 'Switch to light theme',
+        switchToDark: 'Switch to dark theme'
+      },
+      commandPalette: {
+        placeholder: 'Jump to view or run action…',
+        empty: 'No matching views or actions.',
+        close: 'Esc'
       },
       actions: {
         uploadReport: 'Upload report',
@@ -74,6 +87,7 @@ export const i18nResources = {
       noticeBar: 'यह तैयारी डेटा है, अंतिम GST रिटर्न नहीं। फाइल करने से पहले अपने CA से सत्यापित कराएँ।',
       railFooter: 'स्थानीय कार्यक्षेत्र। कोई GSTN पासवर्ड संग्रहीत नहीं।',
       nav: {
+        dashboard: 'डैशबोर्ड',
         upload: 'अपलोड',
         review: 'समीक्षा',
         all: 'सभी',
@@ -86,12 +100,24 @@ export const i18nResources = {
         export: 'निर्यात',
         settingsGroup: 'सेटिंग्स',
         rules: 'नियम',
-        business: 'व्यवसाय'
+        business: 'व्यवसाय',
+        verificationGroup: 'सत्यापन',
+        verifyFile: 'फ़ाइल सत्यापन'
       },
       topBar: {
         period: 'अवधि',
         all: 'सभी',
-        language: 'भाषा'
+        language: 'भाषा',
+        commandPalette: 'जाएँ',
+        themeLight: 'हल्का',
+        themeDark: 'गहरा',
+        switchToLight: 'हल्का थीम चुनें',
+        switchToDark: 'गहरा थीम चुनें'
+      },
+      commandPalette: {
+        placeholder: 'पृष्ठ या कार्य खोजें…',
+        empty: 'कोई मेल खाने वाला विकल्प नहीं मिला।',
+        close: 'Esc'
       },
       actions: {
         uploadReport: 'रिपोर्ट अपलोड करें',

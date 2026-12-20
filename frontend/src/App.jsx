@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sidebar } from './components/Sidebar.jsx';
 import { TopBar } from './components/TopBar.jsx';
+import { CommandPalette } from './components/CommandPalette.jsx';
+import { DashboardView } from './views/DashboardView.jsx';
 import { UploadView } from './views/UploadView.jsx';
 import { ReviewView } from './views/ReviewView.jsx';
 import { HistoryView } from './views/HistoryView.jsx';
@@ -13,6 +15,7 @@ import { VerifyFileView } from './views/VerifyFileView.jsx';
 import { isTxReportable } from './utils/formatters.js';
 
 const BREADCRUMBS = {
+  dashboard: ['Dashboard'],
   upload: ['Upload'],
   'review:all': ['Review', 'All'],
   'review:valid': ['Review', 'Valid'],
@@ -23,25 +26,62 @@ const BREADCRUMBS = {
   insights: ['Compare & checks'],
   export: ['Export'],
   'settings:rules': ['Settings', 'Rules'],
-  'settings:business': ['Settings', 'Business']
+  'settings:business': ['Settings', 'Business'],
+  verify: ['Verify export']
 };
 
+function getInitialTheme() {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const saved = window.localStorage.getItem('gstflow_theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'light';
+}
+
 export default function App() {
+  const [theme, setTheme] = useState(getInitialTheme);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    try {
+      window.localStorage.setItem('gstflow_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
   const path = typeof window !== 'undefined' ? window.location.pathname : '';
   const sharePathMatch = path.match(/^\/share\/([^/]+)\/?$/);
   if (sharePathMatch) {
-    return <ShareView token={decodeURIComponent(sharePathMatch[1])} />;
+    return (
+      <ShareView
+        token={decodeURIComponent(sharePathMatch[1])}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    );
   }
   if (/^\/verify\/?$/.test(path)) {
-    return <VerifyFileView />;
+    return <VerifyFileView theme={theme} onToggleTheme={toggleTheme} />;
   }
-  return <WorkspaceApp />;
+  return <WorkspaceApp theme={theme} onToggleTheme={toggleTheme} />;
 }
 
-function WorkspaceApp() {
-  const { t } = useTranslation();
-  const [activeRoute, setActiveRoute] = useState('upload');
+function WorkspaceApp({ theme, onToggleTheme }) {
+  const { t, i18n } = useTranslation();
+  const [activeRoute, setActiveRoute] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [isSampleSource, setIsSampleSource] = useState(false);
@@ -92,6 +132,17 @@ function WorkspaceApp() {
     const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const activeTemplateObj = useMemo(
     () =>
@@ -450,7 +501,63 @@ function WorkspaceApp() {
       ? 1
       : 0;
 
+  const handleLoadAndProcessSample = async () => {
+    setBusy(true);
+    setUploadError(null);
+    setSelectedFile(null);
+    setIsSampleSource(true);
+    try {
+      const checkRes = await fetch('/api/check-columns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ useSample: true })
+      });
+      const checkJson = await checkRes.json();
+      if (!checkRes.ok || !checkJson.ok) {
+        setUploadError(checkJson.error || { code: 'SAMPLE_ERROR', message: 'Could not load sample.' });
+        return;
+      }
+      setColumnCheck(checkJson);
+
+      const procRes = await fetch('/api/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ useSample: true })
+      });
+      const procJson = await procRes.json();
+      if (!procRes.ok || !procJson.ok) {
+        setUploadError(procJson.error || { code: 'PROCESS_ERROR', message: 'Processing failed.' });
+      } else {
+        setProcessedData(procJson);
+        setSelectedPeriod('ALL');
+        const hasWarnings = (procJson.batch?.summaries?.statusCounts?.WARNING || 0) > 0;
+        setApprovalStatus(hasWarnings ? 'pending_review' : 'reviewed');
+        setLastExportMeta(null);
+        setToast(`Loaded and processed ${procJson.batch.summaries.totalRows} SAMPLE rows.`);
+      }
+    } catch {
+      setUploadError({ code: 'NETWORK_ERROR', message: 'Could not reach the backend API server.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const renderView = () => {
+    if (activeRoute === 'dashboard') {
+      return (
+        <DashboardView
+          processedData={processedData}
+          approvalStatus={approvalStatus}
+          lastExportMeta={lastExportMeta}
+          selectedPeriod={selectedPeriod}
+          onSelectPeriod={setSelectedPeriod}
+          onNavigate={setActiveRoute}
+          onLoadSample={handleLoadAndProcessSample}
+          busy={busy}
+        />
+      );
+    }
+
     if (activeRoute === 'upload') {
       return (
         <UploadView
@@ -529,8 +636,43 @@ function WorkspaceApp() {
       return <SettingsView subView={subView} onNavigate={setActiveRoute} />;
     }
 
+    if (activeRoute === 'verify') {
+      return <VerifyFileView embedded theme={theme} onToggleTheme={onToggleTheme} />;
+    }
+
     return null;
   };
+
+  const commands = useMemo(
+    () => [
+      { id: 'nav:dashboard', label: t('nav.dashboard'), group: 'Navigate', action: () => setActiveRoute('dashboard') },
+      { id: 'nav:upload', label: t('nav.upload'), group: 'Navigate', action: () => setActiveRoute('upload') },
+      { id: 'nav:review:all', label: `${t('nav.review')}: ${t('nav.all')}`, group: 'Navigate', action: () => setActiveRoute('review:all') },
+      { id: 'nav:review:warnings', label: `${t('nav.review')}: ${t('nav.warnings')}`, group: 'Navigate', action: () => setActiveRoute('review:warnings') },
+      { id: 'nav:review:errors', label: `${t('nav.review')}: ${t('nav.errors')}`, group: 'Navigate', action: () => setActiveRoute('review:errors') },
+      { id: 'nav:review:excluded', label: `${t('nav.review')}: ${t('nav.excluded')}`, group: 'Navigate', action: () => setActiveRoute('review:excluded') },
+      { id: 'nav:history', label: t('nav.history'), group: 'Navigate', action: () => setActiveRoute('history') },
+      { id: 'nav:insights', label: t('nav.insights'), group: 'Navigate', action: () => setActiveRoute('insights') },
+      { id: 'nav:export', label: t('nav.export'), group: 'Navigate', action: () => setActiveRoute('export') },
+      { id: 'nav:settings:business', label: `${t('nav.settingsGroup')}: ${t('nav.business')}`, group: 'Settings', action: () => setActiveRoute('settings:business') },
+      { id: 'nav:settings:rules', label: `${t('nav.settingsGroup')}: ${t('nav.rules')}`, group: 'Settings', action: () => setActiveRoute('settings:rules') },
+      { id: 'nav:verify', label: t('nav.verifyFile'), group: 'Verification', action: () => setActiveRoute('verify') },
+      { id: 'act:sample', label: t('actions.loadSample'), group: 'Action', action: handleLoadAndProcessSample },
+      {
+        id: 'act:theme',
+        label: theme === 'dark' ? t('topBar.switchToLight') : t('topBar.switchToDark'),
+        group: 'Appearance',
+        action: onToggleTheme
+      },
+      {
+        id: 'act:lang',
+        label: i18n.language === 'hi' ? 'Switch language to English' : 'भाषा हिन्दी में बदलें',
+        group: 'Language',
+        action: () => i18n.changeLanguage(i18n.language === 'hi' ? 'en' : 'hi')
+      }
+    ],
+    [t, theme, onToggleTheme, i18n]
+  );
 
   return (
     <div className="app-shell">
@@ -544,11 +686,14 @@ function WorkspaceApp() {
 
       <div className="workspace-col">
         <TopBar
-          breadcrumb={BREADCRUMBS[activeRoute] || ['Upload']}
+          breadcrumb={BREADCRUMBS[activeRoute] || ['Dashboard']}
           periods={processedData?.periods || []}
           selectedPeriod={selectedPeriod}
           onChangePeriod={setSelectedPeriod}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
         />
 
         <div className="notice-bar" role="note">
@@ -557,6 +702,12 @@ function WorkspaceApp() {
 
         <main className="main-area">{renderView()}</main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={commands}
+      />
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">

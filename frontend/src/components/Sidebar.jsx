@@ -1,5 +1,4 @@
 import React from 'react';
-import { Upload, Table2, History, Activity, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 export function Sidebar({
@@ -48,13 +47,18 @@ export function Sidebar({
         <nav className="rail-nav">
           <button
             type="button"
+            className={`rail-item ${activeRoute === 'dashboard' ? 'active' : ''}`}
+            onClick={() => handleNav('dashboard')}
+          >
+            <span>{t('nav.dashboard')}</span>
+          </button>
+
+          <button
+            type="button"
             className={`rail-item ${activeRoute === 'upload' ? 'active' : ''}`}
             onClick={() => handleNav('upload')}
           >
-            <span className="rail-item-left">
-              <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.upload')}</span>
-            </span>
+            <span>{t('nav.upload')}</span>
           </button>
 
           <button
@@ -62,10 +66,7 @@ export function Sidebar({
             className={`rail-item ${activeRoute === 'review:all' ? 'active' : ''}`}
             onClick={() => handleNav('review:all')}
           >
-            <span className="rail-item-left">
-              <Table2 size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.review')}</span>
-            </span>
+            <span>{t('nav.review')}</span>
             {reviewSummaryCount !== undefined && (
               <span className="rail-count">{reviewSummaryCount}</span>
             )}
@@ -90,10 +91,7 @@ export function Sidebar({
             className={`rail-item ${activeRoute === 'history' ? 'active' : ''}`}
             onClick={() => handleNav('history')}
           >
-            <span className="rail-item-left">
-              <History size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.history')}</span>
-            </span>
+            <span>{t('nav.history')}</span>
           </button>
 
           <button
@@ -101,10 +99,7 @@ export function Sidebar({
             className={`rail-item ${activeRoute === 'insights' ? 'active' : ''}`}
             onClick={() => handleNav('insights')}
           >
-            <span className="rail-item-left">
-              <Activity size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.insights')}</span>
-            </span>
+            <span>{t('nav.insights')}</span>
           </button>
 
           <button
@@ -112,29 +107,32 @@ export function Sidebar({
             className={`rail-item ${activeRoute === 'export' ? 'active' : ''}`}
             onClick={() => handleNav('export')}
           >
-            <span className="rail-item-left">
-              <FileSpreadsheet size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.export')}</span>
-            </span>
+            <span>{t('nav.export')}</span>
           </button>
 
           <div className="rail-group-label">{t('nav.settingsGroup')}</div>
           <button
             type="button"
-            className={`rail-item ${activeRoute === 'settings:rules' ? 'active' : ''}`}
-            onClick={() => handleNav('settings:rules')}
-          >
-            <span className="rail-item-left">
-              <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{t('nav.rules')}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`rail-subitem ${activeRoute === 'settings:business' ? 'active' : ''}`}
+            className={`rail-item ${activeRoute === 'settings:business' ? 'active' : ''}`}
             onClick={() => handleNav('settings:business')}
           >
             <span>{t('nav.business')}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-item ${activeRoute === 'settings:rules' ? 'active' : ''}`}
+            onClick={() => handleNav('settings:rules')}
+          >
+            <span>{t('nav.rules')}</span>
+          </button>
+
+          <div className="rail-group-label">{t('nav.verificationGroup')}</div>
+          <button
+            type="button"
+            className={`rail-item ${activeRoute === 'verify' ? 'active' : ''}`}
+            onClick={() => handleNav('verify')}
+          >
+            <span>{t('nav.verifyFile')}</span>
           </button>
         </nav>
 

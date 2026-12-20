@@ -1,31 +1,28 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileCheck2, ShieldQuestion, XCircle } from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
 const STATUS_META = {
   authentic: {
-    pillClass: 'recon-status-pill ok',
+    badgeStatus: 'VALID',
     label: 'Authentic',
     heading: 'Signature and checksum verified',
-    detail: 'This file was signed with a trusted GSTFlow Ed25519 key and has not been altered since export.',
-    Icon: CheckCircle2
+    detail: 'This file was signed with a trusted GSTFlow Ed25519 key and has not been altered since export.'
   },
   modified: {
-    pillClass: 'recon-status-pill error',
+    badgeStatus: 'ERROR',
     label: 'Modified',
     heading: 'File contents do not match signature',
-    detail: 'The recomputed checksum or Ed25519 signature does not match the signed manifest embedded in this file.',
-    Icon: XCircle
+    detail: 'The recomputed checksum or Ed25519 signature does not match the signed manifest embedded in this file.'
   },
   unknown: {
-    pillClass: 'recon-status-pill',
+    badgeStatus: 'WARNING',
     label: 'Unknown',
     heading: 'Signature missing or key unrecognized',
-    detail: 'This file has no GSTFlow Ed25519 signature or was signed by a key ID not in this server’s public key ring.',
-    Icon: ShieldQuestion
+    detail: 'This file has no GSTFlow Ed25519 signature or was signed by a key ID not in this server’s public key ring.'
   }
 };
 
-export function VerifyFileView() {
+export function VerifyFileView({ embedded = false, theme = 'light', onToggleTheme }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -63,36 +60,24 @@ export function VerifyFileView() {
   };
 
   const statusMeta = result ? STATUS_META[result.status] || STATUS_META.unknown : null;
-  const StatusIcon = statusMeta?.Icon || FileCheck2;
 
-  return (
-    <div style={{ minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)' }}>
-      <header className="top-bar">
-        <div className="breadcrumbs" aria-label="Breadcrumb">
-          <span>GSTFlow</span>
-          <span className="breadcrumb-sep">/</span>
-          <span className="crumb-current">Verify export signature</span>
+  const content = (
+    <>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Verify signed GSTFlow export</h1>
+          <p className="page-desc">
+            Upload a GSTFlow Excel (.xlsx) workbook or CA Pack (.zip) to recompute its SHA-256 digest and verify the embedded Ed25519 signature.
+          </p>
         </div>
-        <div style={{ fontSize: 13, color: 'var(--slate)' }}>Public Ed25519 verification</div>
-      </header>
-
-      <div className="disclaimer-banner" role="note">
-        Prepared data, not a GST return. File verification runs in memory — uploaded files are never stored.
-      </div>
-
-      <main className="main-content" style={{ maxWidth: 820, margin: '0 auto' }}>
-        <div className="page-header">
-          <div>
-            <h1 className="page-title">Verify signed GSTFlow export</h1>
-            <p className="page-desc">
-              Upload a GSTFlow Excel (.xlsx) workbook or CA Pack (.zip) to recompute its SHA-256 digest and verify the embedded Ed25519 signature.
-            </p>
-          </div>
+        {!embedded && (
           <a className="btn btn-secondary" href="/">
             Open GSTFlow workspace
           </a>
-        </div>
+        )}
+      </div>
 
+      <section className="ledger-panel">
         <form className="ledger-section" onSubmit={handleVerify}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label htmlFor="verify-file-input" style={{ fontWeight: 600, fontSize: 13 }}>
@@ -101,6 +86,8 @@ export function VerifyFileView() {
             <input
               id="verify-file-input"
               type="file"
+              className="ledger-input"
+              style={{ paddingTop: 5, height: 'auto', paddingBottom: 5 }}
               accept=".xlsx,.zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip"
               onChange={(e) => {
                 setSelectedFile(e.target.files?.[0] || null);
@@ -109,7 +96,7 @@ export function VerifyFileView() {
               }}
             />
             {selectedFile && (
-              <div style={{ fontSize: 13, color: 'var(--slate)' }}>
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>
                 Selected: <strong>{selectedFile.name}</strong> ({selectedFile.size} bytes)
               </div>
             )}
@@ -122,9 +109,9 @@ export function VerifyFileView() {
         </form>
 
         {error && (
-          <div className="ledger-section" role="alert" style={{ borderColor: 'var(--error)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--error)', fontWeight: 600 }}>
-              <AlertTriangle size={16} aria-hidden="true" />
+          <div className="ledger-section" role="alert">
+            <div className="inline-notice error" style={{ marginBottom: 0 }}>
+              <StatusBadge status="ERROR" label="Verification error" />
               <span>{error}</span>
             </div>
           </div>
@@ -132,49 +119,97 @@ export function VerifyFileView() {
 
         {result && statusMeta && (
           <div className="ledger-section" data-testid="verify-result">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 12,
+                paddingBottom: 14,
+                borderBottom: '1px solid var(--rule)'
+              }}
+            >
               <div>
-                <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{statusMeta.heading}</h2>
-                <p style={{ fontSize: 13, color: 'var(--slate)', margin: '6px 0 0' }}>{statusMeta.detail}</p>
+                <h2 className="section-heading">{statusMeta.heading}</h2>
+                <p style={{ fontSize: 13, color: 'var(--muted)', margin: '4px 0 0' }}>
+                  {statusMeta.detail}
+                </p>
               </div>
-              <span className={statusMeta.pillClass}>
-                <StatusIcon size={15} aria-hidden="true" />
-                <span>{statusMeta.label}</span>
-              </span>
+              <StatusBadge status={statusMeta.badgeStatus} label={statusMeta.label} />
             </div>
 
-            <div className="summary-band" style={{ marginTop: 16 }}>
-              <div>
-                <div className="summary-label">File type</div>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{result.fileType || '—'}</div>
-              </div>
-              <div>
-                <div className="summary-label">Signing Key ID</div>
-                <div className="tabular" style={{ fontSize: 14 }}>{result.keyId || '—'}</div>
-              </div>
-              <div>
-                <div className="summary-label">Reason</div>
-                <div className="tabular" style={{ fontSize: 14 }}>{result.reason || 'Verified match'}</div>
-              </div>
-              {result.metadata?.business && (
-                <div>
-                  <div className="summary-label">Business / Period</div>
-                  <div style={{ fontSize: 14 }}>
-                    {result.metadata.business} ({result.metadata.period || '—'})
-                  </div>
-                </div>
-              )}
-              {result.recomputedDigest && (
-                <div style={{ gridColumn: '1 / -1' }}>
-                  <div className="summary-label">Recomputed Content Digest (SHA-256)</div>
-                  <div className="tabular" style={{ fontSize: 12, color: 'var(--slate)', wordBreak: 'break-all' }}>
-                    {result.recomputedDigest}
-                  </div>
-                </div>
-              )}
-            </div>
+            <table className="std-table" style={{ marginTop: 10 }}>
+              <tbody>
+                <tr>
+                  <th style={{ width: '28%' }}>File type</th>
+                  <td style={{ fontWeight: 600 }}>{result.fileType || '—'}</td>
+                </tr>
+                <tr>
+                  <th>Signing Key ID</th>
+                  <td className="mono tabular">{result.keyId || '—'}</td>
+                </tr>
+                <tr>
+                  <th>Reason</th>
+                  <td className="tabular">{result.reason || 'Verified match'}</td>
+                </tr>
+                {result.metadata?.business && (
+                  <tr>
+                    <th>Business / Period</th>
+                    <td>
+                      {result.metadata.business} ({result.metadata.period || '—'})
+                    </td>
+                  </tr>
+                )}
+                {result.recomputedDigest && (
+                  <tr>
+                    <th>Recomputed Content Digest (SHA-256)</th>
+                    <td className="mono tabular" style={{ fontSize: 12, color: 'var(--muted)', wordBreak: 'break-all' }}>
+                      {result.recomputedDigest}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         )}
+      </section>
+    </>
+  );
+
+  if (embedded) {
+    return <div>{content}</div>;
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)' }}>
+      <header className="top-bar">
+        <div className="breadcrumbs" aria-label="Breadcrumb">
+          <span>GSTFlow</span>
+          <span className="breadcrumb-sep">/</span>
+          <span className="crumb-current">Verify export signature</span>
+        </div>
+        <div className="topbar-actions">
+          <span>Public Ed25519 verification</span>
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="topbar-utility-btn"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {theme === 'dark' ? 'Light' : 'Dark'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="disclaimer-banner" role="note">
+        Prepared data, not a GST return. File verification runs in memory — uploaded files are never stored.
+      </div>
+
+      <main className="main-content" style={{ maxWidth: 860, margin: '0 auto' }}>
+        {content}
       </main>
     </div>
   );
