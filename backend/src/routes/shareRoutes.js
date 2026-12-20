@@ -12,6 +12,8 @@ import {
   maskTransactionBuyerPii
 } from '../services/share/caPackService.js';
 import { recordAuditEvent } from '../services/audit/auditService.js';
+import { getEnvConfig } from '../config/env.js';
+import { computeDeterministicBatchChecksum } from '../services/rules/rulesVersioningService.js';
 
 function handleRouteError(res, err) {
   const status = err?.status || 500;
@@ -110,10 +112,12 @@ export function createShareProtectedRouter({ store, writeLimiter }) {
           }
         });
 
+        const appUrl = getEnvConfig().publicAppUrl.replace(/\/$/, '');
         return res.status(201).json({
           ok: true,
           token: rawToken, // returned once on creation; only SHA-256 hash stored
-          shareUrl: `/api/share/${rawToken}`,
+          shareUrl: `${appUrl}/share/${rawToken}`,
+          apiSharePath: `/api/share/${rawToken}`,
           link: created
         });
       } catch (err) {
@@ -300,10 +304,21 @@ export function createPublicShareRouter({ store }) {
         snapshot.gstins[0]?.gstin ||
         'N/A';
 
-      const txs = snapshot.transactions.map((row) => {
-        const eff = row.effective_json || row;
-        return snapshot.link.mask_buyer_pii ? maskTransactionBuyerPii(eff) : eff;
+      const canonicalTxs = snapshot.transactions.map((row) => row.effective_json || row);
+      const checksum = computeDeterministicBatchChecksum({
+        businessId: snapshot.business.id,
+        gstin: primaryGstin,
+        period: snapshot.run.period,
+        runId: snapshot.run.id,
+        engineVersion: snapshot.run.engine_version,
+        rulesVersion: snapshot.run.rules_version,
+        transactions: canonicalTxs,
+        summaries: snapshot.run.summaries_json
       });
+
+      const txs = canonicalTxs.map((eff) =>
+        snapshot.link.mask_buyer_pii ? maskTransactionBuyerPii(eff) : eff
+      );
 
       return res.json({
         ok: true,
@@ -328,6 +343,7 @@ export function createPublicShareRouter({ store }) {
           reviewedAt: snapshot.run.reviewed_at,
           engineVersion: snapshot.run.engine_version,
           rulesVersion: snapshot.run.rules_version,
+          checksum,
           counts: snapshot.run.counts_json,
           summaries: snapshot.run.summaries_json
         },

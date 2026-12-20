@@ -5,6 +5,7 @@ export function getEnvConfig() {
     port: Number(process.env.PORT || 4000),
     nodeEnv: process.env.NODE_ENV || 'development',
     corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    publicAppUrl: process.env.PUBLIC_APP_URL || 'http://localhost:5173',
     maxUploadSizeMb: Number(process.env.MAX_UPLOAD_SIZE_MB || 10),
     supabaseUrl: process.env.SUPABASE_URL || '',
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',

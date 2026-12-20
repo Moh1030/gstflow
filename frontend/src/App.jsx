@@ -8,6 +8,7 @@ import { HistoryView } from './views/HistoryView.jsx';
 import { InsightsView } from './views/InsightsView.jsx';
 import { ExportView } from './views/ExportView.jsx';
 import { SettingsView } from './views/SettingsView.jsx';
+import { ShareView } from './views/ShareView.jsx';
 import { isTxReportable } from './utils/formatters.js';
 
 const BREADCRUMBS = {
@@ -25,6 +26,17 @@ const BREADCRUMBS = {
 };
 
 export default function App() {
+  const sharePathMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/share\/([^/]+)\/?$/)
+      : null;
+  if (sharePathMatch) {
+    return <ShareView token={decodeURIComponent(sharePathMatch[1])} />;
+  }
+  return <WorkspaceApp />;
+}
+
+function WorkspaceApp() {
   const { t } = useTranslation();
   const [activeRoute, setActiveRoute] = useState('upload');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

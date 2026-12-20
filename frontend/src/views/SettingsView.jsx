@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatIndianAmount } from '../utils/formatters.js';
 import gstGlossary from '../i18n/gstGlossary.json';
+import { ShareLinksPanel } from '../components/ShareLinksPanel.jsx';
 
 export function SettingsView({ subView, onNavigate }) {
   const [rulesData, setRulesData] = useState(null);
@@ -341,12 +342,16 @@ export function SettingsView({ subView, onNavigate }) {
             <h2 style={{ margin: '0 0 8px', fontSize: 16, fontWeight: 600 }}>
               CA access and share links
             </h2>
-            <p className="prose" style={{ color: 'var(--slate)', margin: 0 }}>
+            <p className="prose" style={{ color: 'var(--slate)', margin: '0 0 10px' }}>
               Invite your Chartered Accountant via email with the <strong>ca_readonly</strong> role
               to allow direct read-only inspection of Review, History, and approved Excel / CA pack
               exports. Alternatively, business owners can issue time-limited single-run share links
               (SHA-256 hashed tokens, revocable anytime, B2C buyer personal details masked).
             </p>
+            <ShareLinksPanel
+              businessId={onboardingResult?.business?.id || ''}
+              authToken={authToken.trim()}
+            />
           </div>
 
           <div className="ledger-section">

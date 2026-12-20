@@ -258,6 +258,7 @@ describe('Stage 7: CA read-only invite, hashed share links, masking, revocation 
     const rawToken = createJson.token;
     const linkId = createJson.link.id;
     expect(rawToken).toBeTruthy();
+    expect(createJson.shareUrl).toBe(`http://localhost:5173/share/${rawToken}`);
     expect(createJson.link.token_hash).toBeUndefined();
 
     // List endpoint never reveals raw token or token_hash
@@ -275,6 +276,7 @@ describe('Stage 7: CA read-only invite, hashed share links, masking, revocation 
     expect(snapRes.status).toBe(200);
     const snapJson = await snapRes.json();
     expect(snapJson.run.id).toBe(run1Id);
+    expect(snapJson.run.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(snapJson.shareLink.accessCount).toBe(1);
     expect(JSON.stringify(snapJson)).not.toContain('SAMPLE-DEC-SECRET-99'); // Run 2 never exposed
 
