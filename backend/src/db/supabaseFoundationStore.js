@@ -446,6 +446,13 @@ export function createSupabaseFoundationStore(options = {}) {
     },
 
     async createRulesVersion(ctx, payload) {
+      if (!isPlatformAdmin(ctx?.user)) {
+        throw createStoreError(
+          403,
+          'FORBIDDEN',
+          'Only platform admins can create tax rules versions.'
+        );
+      }
       const admin = createAdminSupabaseClient();
       const client = admin || db(ctx);
       const { data, error } = await client

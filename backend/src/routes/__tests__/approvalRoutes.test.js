@@ -44,7 +44,12 @@ const SAMPLE_STAGE4_CSV = [
 const USERS = {
   'token-owner': { id: '11111111-1111-4111-8111-111111111111', email: 'owner@sample.test' },
   'token-staff': { id: '33333333-3333-4333-8333-333333333333', email: 'staff@sample.test' },
-  'token-ca': { id: '44444444-4444-4444-8444-444444444444', email: 'ca@sample.test' }
+  'token-ca': { id: '44444444-4444-4444-8444-444444444444', email: 'ca@sample.test' },
+  'token-admin': {
+    id: '99999999-9999-4999-8999-999999999999',
+    email: 'admin@gstflow.test',
+    isAdmin: true
+  }
 };
 
 describe('Stage 4: Approval gating, export metadata & rules versioning', () => {
@@ -277,19 +282,31 @@ describe('Stage 4: Approval gating, export metadata & rules versioning', () => {
     expect(reExportSameRun.headers.get('X-Export-Checksum')).toBe(initialChecksum);
   });
 
-  it('creates a new rules_version without altering old runs, while new override applies new thresholds', async () => {
+  it('creates a new rules_version (platform admin only) without altering old runs, while new override applies new thresholds', async () => {
+    const newRuleBody = {
+      versionId: 'RULES_2026_12_B2CL_1L',
+      description: 'SAMPLE B2CL threshold lowered to 1,00,000 for testing rule pinning',
+      validFrom: '2026-12-01',
+      allowedRates: [0, 5, 12, 18, 28],
+      b2clThresholdInr: 100000,
+      taxComparisonToleranceInr: 0.01,
+      hsnRateTable: []
+    };
+
+    // Owner, staff, and CA are rejected with 403
+    for (const token of ['token-owner', 'token-staff', 'token-ca']) {
+      const deniedRes = await fetch(`${baseUrl}/api/rules/versions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newRuleBody)
+      });
+      expect(deniedRes.status).toBe(403);
+    }
+
     const newRuleRes = await fetch(`${baseUrl}/api/rules/versions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-owner' },
-      body: JSON.stringify({
-        versionId: 'RULES_2026_12_B2CL_1L',
-        description: 'SAMPLE B2CL threshold lowered to 1,00,000 for testing rule pinning',
-        validFrom: '2026-12-01',
-        allowedRates: [0, 5, 12, 18, 28],
-        b2clThresholdInr: 100000,
-        taxComparisonToleranceInr: 0.01,
-        hsnRateTable: []
-      })
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin' },
+      body: JSON.stringify(newRuleBody)
     });
     expect(newRuleRes.status).toBe(201);
 

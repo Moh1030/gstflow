@@ -695,6 +695,13 @@ export function createInMemoryRlsStore() {
     },
 
     async createRulesVersion(ctx, payload) {
+      if (!isPlatformAdmin(ctx?.user)) {
+        throw createStoreError(
+          403,
+          'FORBIDDEN',
+          'Only platform admins can create tax rules versions.'
+        );
+      }
       if (rulesVersions.has(payload.versionId)) {
         throw createStoreError(
           409,

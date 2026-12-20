@@ -2,6 +2,12 @@ import { getEnvConfig, isSupabaseConfigured } from '../config/env.js';
 import { createUserSupabaseClient } from '../db/supabaseClient.js';
 
 export function createAuthMiddleware({ verifyToken } = {}) {
+  if (process.env.NODE_ENV === 'production' && verifyToken !== undefined) {
+    throw new Error(
+      'SECURITY_MISCONFIGURATION: Custom verifyToken override is forbidden when NODE_ENV=production.'
+    );
+  }
+
   return async (req, res, next) => {
     const authHeader = req.headers.authorization || '';
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -29,7 +35,7 @@ export function createAuthMiddleware({ verifyToken } = {}) {
     try {
       let user = null;
 
-      if (typeof verifyToken === 'function') {
+      if (process.env.NODE_ENV !== 'production' && typeof verifyToken === 'function') {
         user = await verifyToken(token);
       } else {
         const env = getEnvConfig();

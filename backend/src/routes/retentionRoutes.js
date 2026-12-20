@@ -3,6 +3,7 @@ import { validateBody, validateParams } from '../middleware/validate.js';
 import {
   uuidParamSchema,
   updateRetentionSchema,
+  retentionRunNowSchema,
   deleteBusinessDataSchema
 } from '../validation/schemas.js';
 import {
@@ -98,6 +99,7 @@ export function createRetentionRouter({ store, writeLimiter }) {
     '/businesses/:businessId/retention/run-now',
     writeLimiter,
     validateParams(uuidParamSchema),
+    validateBody(retentionRunNowSchema),
     async (req, res) => {
       const ctx = { user: req.user, accessToken: req.accessToken };
       try {
@@ -113,7 +115,9 @@ export function createRetentionRouter({ store, writeLimiter }) {
         }
 
         const policy = await store.getRetentionSettings(ctx, req.params.businessId);
-        const asOfMs = req.body?.asOfIso ? new Date(req.body.asOfIso).getTime() : Date.now();
+        const allowTestAsOf = process.env.NODE_ENV === 'test';
+        const asOfMs =
+          allowTestAsOf && req.body?.asOfIso ? new Date(req.body.asOfIso).getTime() : Date.now();
         const cutoffIso = new Date(
           asOfMs - Number(policy.retention_days || 365) * 24 * 60 * 60 * 1000
         ).toISOString();

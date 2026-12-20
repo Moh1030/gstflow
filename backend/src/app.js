@@ -18,6 +18,14 @@ import { createWhatsAppPlaceholderAdapter } from './services/notifications/whats
 export function createApp(options = {}) {
   const app = express();
   const env = options.env || getEnvConfig();
+  if (
+    (env.nodeEnv === 'production' || process.env.NODE_ENV === 'production') &&
+    options.verifyToken !== undefined
+  ) {
+    throw new Error(
+      'SECURITY_MISCONFIGURATION: Custom verifyToken override is forbidden when NODE_ENV=production.'
+    );
+  }
   const corsOrigin = options.corsOrigin || env.corsOrigin;
   const logger = options.logger || createLogger({ level: env.logLevel });
 
